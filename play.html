@@ -89,6 +89,14 @@ h1.logo small { display: block; font: 700 10px var(--mono); letter-spacing: .32e
 .rp .tag.wait { color: var(--dim); background: #2c232f; }
 .rp.me { box-shadow: inset 0 0 0 2px var(--ember); }
 .rp.off { opacity: .45; }
+#roomPlayers.teams { grid-template-columns: repeat(var(--cols, 2), 1fr); align-items: start; }
+.tblk { display: flex; flex-direction: column; gap: 4px; padding: 6px; background: #0e0a10; clip-path: var(--notch); box-shadow: inset 0 0 0 2px var(--tc), inset 0 4px 0 var(--tc); min-width: 0; }
+.tblk .th { display: flex; align-items: center; gap: 6px; padding: 2px 2px 0; font-weight: 900; color: var(--tc); font-size: 14px; text-shadow: 1px 1px 0 #000; }
+.tblk .th .n { font: 700 11px var(--mono); color: var(--dim); text-shadow: none; }
+.tblk .th .btn { margin-left: auto; padding: 3px 8px; font-size: 11px; }
+.tblk .rp { padding: 6px 8px; }
+.tblk .none { font-size: 12px; color: var(--faint); padding: 6px 4px; text-align: center; }
+#teamRow[hidden] { display: none; }
 .rpEmpty { display: flex; align-items: center; justify-content: center; padding: 8px 10px; color: var(--faint); font-size: 12px; box-shadow: inset 0 0 0 2px #241c26; clip-path: var(--notch); }
 .setRow { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); }
 .setRow .lbl { width: 64px; }
@@ -159,6 +167,24 @@ body.final #timer { color: var(--bad); animation: blink .5s steps(2) infinite; }
 body.aiming .pcard.tgt { cursor: crosshair; box-shadow: inset 0 0 0 2px #ff5a4a; animation: blink .6s steps(2) infinite; }
 body.aiming .pcard:not(.tgt) { opacity: .35; }
 .pcard .shd { color: #7cf08a; font-weight: 900; }
+.pcard.tm { box-shadow: inset 5px 0 0 var(--tc), inset 0 0 0 2px #2a2029; padding-left: 12px; }
+.pcard.tm.me { box-shadow: inset 5px 0 0 var(--tc), inset 0 0 0 2px var(--ember); }
+.pcard .tt { font-weight: 900; color: var(--tc); margin-right: 4px; }
+body.aiming.friendly .pcard.tgt { box-shadow: inset 5px 0 0 var(--tc), inset 0 0 0 2px #6ab8ff; }
+.hcard.ally { box-shadow: inset 0 0 0 2px var(--cc, #3a2e3a), inset 0 4px 0 #4a8aff, inset 0 -4px 0 rgba(0,0,0,.35); padding-top: 7px; }
+.hcard.ally.aim { box-shadow: inset 0 0 0 3px #fff, inset 0 4px 0 #4a8aff; }
+#teamBar { display: flex; gap: 4px; }
+#teamBar:empty { display: none; }
+.tb { flex: 1; min-width: 0; padding: 3px 6px; background: #0e0a10; box-shadow: inset 0 3px 0 var(--tc), inset 0 0 0 1px #2a2029; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb b { color: var(--tc); font-weight: 900; }
+.tb i { font: 800 12px var(--mono); font-style: normal; color: var(--text); }
+.tb.mine { box-shadow: inset 0 3px 0 var(--tc), inset 0 0 0 1px var(--ember); }
+#giftRow { display: flex; align-items: center; gap: 4px; margin-top: 5px; font-size: 11px; color: var(--dim); }
+#giftRow[hidden] { display: none; }
+#giftRow .lbl { font-weight: 800; color: #ffd23a; margin-right: 2px; }
+#giftRow .btn { padding: 3px 8px; font-size: 11px; }
+#giftRow .btn.aim { color: #2a1206; background: #ffd23a; }
+#giftCd { margin-left: auto; font: 700 11px var(--mono); }
 #hitBig { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); display: none; flex-direction: column; align-items: center; gap: 4px;
   padding: 14px 28px 16px; background: rgba(10,6,12,.86); box-shadow: 0 0 0 3px #000, 0 0 0 6px var(--hc, #e8423a); line-height: 1.15; pointer-events: none; text-align: center; z-index: 5; min-width: 46%; }
 #hitBig.show { display: flex; animation: hitIn .45s steps(4); }
@@ -218,6 +244,21 @@ body.final #finalFrame { display: block; }
 .rrow .wp { font-size: 12px; color: var(--dim); }
 .rrow .sc { font: 800 16px var(--mono); color: var(--text); text-align: right; }
 .rrow .sc small { display: block; font: 600 11px var(--ui); color: var(--dim); }
+.trow { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 10px; padding: 5px 10px; margin-top: 4px; background: #120d14; clip-path: var(--notch);
+  box-shadow: inset 0 0 0 2px var(--tc), inset 6px 0 0 var(--tc); }
+.trow.first { background: linear-gradient(90deg, #3a2a08, #120d14); }
+.trow .rk { font: 900 22px var(--mono); color: var(--gold); text-align: center; }
+.trow .tn { font-weight: 900; font-size: 17px; color: var(--tc); text-shadow: 1px 1px 0 #000; }
+.trow .tn small { font: 700 12px var(--ui); color: var(--dim); margin-left: 8px; text-shadow: none; }
+.trow .sc { font: 800 16px var(--mono); text-align: right; }
+.trow .sc small { display: block; font: 600 11px var(--ui); color: var(--dim); }
+.rrow.sm { grid-template-columns: 44px 30px 1fr auto; padding: 3px 10px; margin-left: 18px; box-shadow: inset 3px 0 0 var(--tc), inset 0 0 0 2px #2a2029; }
+.rrow.sm.me { box-shadow: inset 3px 0 0 var(--tc), inset 0 0 0 2px var(--ember); }
+.rrow.sm .rk { font-size: 13px; color: var(--dim); }
+.rrow.sm .ic img { max-width: 28px; max-height: 28px; }
+.rrow.sm .nk { font-size: 13px; }
+.rrow.sm .wp { font-size: 11px; }
+.rrow.sm .sc { font-size: 13px; }
 #resHigh { display: flex; gap: 6px; }
 .hl { flex: 1; padding: 6px 8px; background: #120d14; text-align: center; font-size: 12px; color: var(--dim); clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; }
 .hl b { display: block; font-size: 14px; color: var(--text); }
@@ -243,7 +284,11 @@ body.final #finalFrame { display: block; }
     <div class="codeRow"><span class="lbl">방 코드</span><span id="roomCode"></span><button class="btn ghost" id="copyCode" type="button">코드 복사</button></div>
     <div class="cardTitle">참가자 <span class="r" id="roomCount"></span></div>
     <ul id="roomPlayers"></ul>
-    <div class="setRow"><span class="lbl">모드</span><span class="val">개인전</span></div>
+    <div class="setRow"><span class="lbl">모드</span>
+      <button class="btn ghost modeBtn" data-mode="solo" type="button">개인전</button><button class="btn ghost modeBtn" data-mode="team" type="button">팀전</button></div>
+    <div class="setRow" id="teamRow"><span class="lbl">팀 수</span>
+      <button class="btn ghost teamsBtn" data-teams="2" type="button">2팀</button><button class="btn ghost teamsBtn" data-teams="3" type="button">3팀</button><button class="btn ghost teamsBtn" data-teams="4" type="button">4팀</button>
+      <button class="btn ghost" id="shuffleBtn" type="button">자동 섞기</button><span id="teamNote" class="c-dim"></span></div>
     <div class="setRow"><span class="lbl">라운드</span>
       <button class="btn ghost minBtn" data-min="3" type="button">3분</button><button class="btn ghost minBtn" data-min="5" type="button">5분</button><button class="btn ghost minBtn" data-min="7" type="button">7분</button>
       <span id="roomHostNote" class="c-dim"></span></div>
@@ -299,8 +344,9 @@ body.final #finalFrame { display: block; }
       </div>
     </div>
     <aside id="rside">
-      <div class="panel" id="cards"><div class="cardTitle">실시간 순위 <span class="r">공격력 기준</span></div></div>
-      <div class="panel" id="handBox"><div class="cardTitle">카드 <span class="r" id="handNext"></span></div><div id="hand"></div><div id="cardFx"></div></div>
+      <div class="panel" id="cards"><div class="cardTitle"><span id="cardsTitle">실시간 순위</span> <span class="r" id="cardsSub">공격력 기준</span></div><div id="teamBar"></div></div>
+      <div class="panel" id="handBox"><div class="cardTitle">카드 <span class="r" id="handNext"></span></div><div id="hand"></div><div id="cardFx"></div>
+        <div id="giftRow" hidden><span class="lbl">팀원에게 송금</span><button class="btn ghost giftBtn" data-share="0.1" type="button">10%</button><button class="btn ghost giftBtn" data-share="0.25" type="button">25%</button><button class="btn ghost giftBtn" data-share="0.5" type="button">50%</button><span id="giftCd"></span></div></div>
       <div class="panel" id="feedBox"><div class="cardTitle">알림</div><div id="feed"></div></div>
     </aside>
   </div>
@@ -692,9 +738,15 @@ const CD_THEFT = 0.15;
 const CD_BLESS_CAP_LV = 20; // from +20 a blessing only adds CD_BLESS_ADD
 const CD_BLESS_ADD = 0.30;
 const CD_SEEN_MAX = 200;
+// Team mode gold gift (spec §5.3: a basic feature, not a card): a share of my current gold to a
+// teammate, at most once per CD_GIFT_COOLDOWN_MS of round time. The sender pays first; the
+// receiver adds it once (dedupe by the gift id in P.cards.seen).
+const CD_GIFT_COOLDOWN_MS = 10000;
+const CD_GIFT_SHARES = [0.1, 0.25, 0.5];
 
-// kind: 'attack' (played on someone else, the target applies it) or 'self' (applied at once).
-// modes: which room modes deal it (Task 7 adds the team-only 수호 with modes ['team']).
+// kind: 'attack' (played on someone else, the target applies it; a shield blocks it),
+// 'ally' (played on a teammate, who applies it; never blocked) or 'self' (applied at once).
+// modes: which room modes deal it.
 // weight: share of the deck. short: hand-card text, desc: tooltip, hit: what the target is told.
 const CARDS = {
   curse: { id: 'curse', name: '저주', kind: 'attack', weight: 20, modes: ['solo', 'team'], color: '#c08aff',
@@ -709,6 +761,8 @@ const CARDS = {
     short: '30초 공격 카드 무효', desc: '30초간 내가 받는 공격 카드 무효' },
   bless: { id: 'bless', name: '축복', kind: 'self', weight: 16, modes: ['solo', 'team'], color: '#fff2a0',
     short: '다음 강화 확정 성공', desc: '내 다음 강화 확정 성공 (+20부터는 성공률 +30%p)' },
+  guard: { id: 'guard', name: '수호', kind: 'ally', weight: 16, modes: ['team'], color: '#8ab8ff',
+    short: '팀원 다음 파괴 막기', desc: '팀원의 다음 파괴를 막아요 (무기·단계 유지)', hit: '다음 강화 파괴를 막아줘요' },
 };
 
 /** Card ids dealt in a room mode. @returns {string[]} */
@@ -720,10 +774,13 @@ function cdCardsFor(mode = 'solo') {
 function cdState(P) {
   if (!P.cards) P.cards = cdNew();
   if (P.stats && P.stats.attacks == null) P.stats.attacks = 0;
-  return P.cards;
+  const c = P.cards;
+  if (!Number.isFinite(c.giftAt)) { c.giftAt = -1e15; c.gifts = c.gifts || 0; c.gifted = c.gifted || 0; c.guard = c.guard || 0; }
+  return c;
 }
 function cdNew(mode = 'solo') {
-  return { mode, hand: [], dealt: 0, played: 0, seen: [], curse: 0, hammer: 0, bless: 0, shieldUntil: 0, confuseUntil: 0 };
+  return { mode, hand: [], dealt: 0, played: 0, seen: [], curse: 0, hammer: 0, bless: 0, guard: 0, shieldUntil: 0, confuseUntil: 0,
+    giftAt: -1e15, gifts: 0, gifted: 0 };
 }
 
 // k-th card of the deck of a player seed (P.seed = room seed + player id): a hash, no rng state,
@@ -767,11 +824,13 @@ function cdClickMult(P) { return cdConfused(P) ? CD_CONFUSE_MULT : 1; }
  *   becomes destroy, i.e. destroy x2 (at least +10%p); otherwise it waits for such an attempt.
  * - 축복 (only on an attempt that is not already sure): below +20 a sure success (beats curse
  *   and hammer); from +20 success +30%p, taken from drop first, then destroy.
- * @returns {{odds:{success,down,destroy}, use:{curse,hammer,bless}}} use = what the attempt uses up */
+ * - 수호 (only on an attempt that can still destroy): a destroy roll keeps the weapon and its level.
+ *   use.guard marks that the attempt is covered; enhance uses it up only when it saves a destroy.
+ * @returns {{odds:{success,down,destroy}, use:{curse,hammer,bless,guard}}} use = what the attempt uses up */
 function cdOdds(P, o, lv = 0) {
   const c = cdState(P);
   let { success, down, destroy } = o;
-  const use = { curse: false, hammer: false, bless: false };
+  const use = { curse: false, hammer: false, bless: false, guard: false };
   if (c.curse > 0) {
     const add = Math.min(CD_CURSE_ADD, 1 - destroy);
     const fromDown = Math.min(down, add);
@@ -793,14 +852,16 @@ function cdOdds(P, o, lv = 0) {
       if (over > 0) destroy -= over;
     }
   }
-  return { odds: { success, down: Math.max(0, down), destroy: Math.max(0, destroy) }, use };
+  down = Math.max(0, down); destroy = Math.max(0, destroy);
+  if (c.guard > 0 && destroy > 0) use.guard = true;
+  return { odds: { success, down, destroy }, use };
 }
 function cdConsume(P, use) {
   const c = cdState(P);
-  for (const k of ['curse', 'hammer', 'bless']) if (use[k] && c[k] > 0) c[k]--;
+  for (const k of ['curse', 'hammer', 'bless', 'guard']) if (use[k] && c[k] > 0) c[k]--;
 }
 
-/** Play hand card `index`. Attack cards need a target id (another player); self cards apply now.
+/** Play hand card `index`. Attack / ally cards need a target id (another player); self cards apply now.
  * @returns {{ok:true, card, event:{type:'card', data:{cid, card, target}}} | {ok:false, reason:'card'|'target'}}
  * Send event with room.sendEvent(event.type, event.data). */
 function playCard(P, index, targetId) {
@@ -808,13 +869,14 @@ function playCard(P, index, targetId) {
   const h = c.hand[index];
   if (!h || !CARDS[h.card]) return { ok: false, reason: 'card' };
   const def = CARDS[h.card];
-  if (def.kind === 'attack' && (targetId == null || targetId === '')) return { ok: false, reason: 'target' };
+  const aimed = def.kind === 'attack' || def.kind === 'ally';
+  if (aimed && (targetId == null || targetId === '')) return { ok: false, reason: 'target' };
   c.hand.splice(index, 1);
   const cid = `${(P.seed >>> 0).toString(36)}.${c.played++}`;
   if (def.kind === 'attack') P.stats.attacks++;
   else if (h.card === 'shield') c.shieldUntil = Math.max(c.shieldUntil, P.time) + CD_SHIELD_MS;
   else if (h.card === 'bless') c.bless++;
-  return { ok: true, card: h.card, event: { type: 'card', data: { cid, card: h.card, target: def.kind === 'attack' ? targetId : null } } };
+  return { ok: true, card: h.card, event: { type: 'card', data: { cid, card: h.card, target: aimed ? targetId : null } } };
 }
 
 function cdRemember(c, key) {
@@ -825,17 +887,20 @@ function cdRemember(c, key) {
 }
 
 /** Apply a received room event {id, from, type:'card', data:{cid, card, target}} to my P.
+ * sameTeam(fromId) (team mode): an attack card from my own team is ignored (it cannot be aimed so).
  * @returns {{status:'applied'|'blocked'|'dup'|'ignored', card?, amount?, reply:{type,data}|null, payEvent?}}
  * reply (send it with room.sendEvent): 'pay' {ref, to, by, card, amount} for a theft,
  * 'cardres' {ref, to, by, card, blocked:true} when my shield blocked it. */
-function applyCard(P, ev, myId) {
+function applyCard(P, ev, myId, sameTeam = null) {
   const d = (ev && ev.data) || {};
   const def = CARDS[d.card];
-  if (!def || def.kind !== 'attack') return { status: 'ignored', reply: null };
+  if (!def || (def.kind !== 'attack' && def.kind !== 'ally')) return { status: 'ignored', reply: null };
   if (myId != null && d.target !== myId) return { status: 'ignored', reply: null };
+  if (def.kind === 'attack' && sameTeam && sameTeam(ev.from)) return { status: 'ignored', reply: null };
   const c = cdState(P);
   const key = String(d.cid || ev.id);
   if (!cdRemember(c, key)) return { status: 'dup', card: d.card, reply: null };
+  if (d.card === 'guard') { c.guard++; return { status: 'applied', card: d.card, reply: null }; } // ally: never blocked
   const base = { ref: key, to: ev.from, by: myId ?? d.target, card: d.card };
   if (cdShielded(P)) return { status: 'blocked', card: d.card, reply: { type: 'cardres', data: { ...base, blocked: true } } };
   if (d.card === 'curse') c.curse++;
@@ -861,6 +926,40 @@ function applyPay(P, ev, myId) {
   return { status: 'applied', amount };
 }
 
+/** ms of round time until the next gift is allowed (0 = now). */
+function cdGiftReadyIn(P) {
+  const c = cdState(P);
+  return Math.max(0, c.giftAt + CD_GIFT_COOLDOWN_MS - P.time);
+}
+/** Team mode: send floor(share x my gold) to teammate toId (share one of CD_GIFT_SHARES). The gold
+ * leaves my P now. @returns {{ok:true, amount, event:{type:'gift', data:{gid, to, amount}}} |
+ * {ok:false, reason:'mode'|'target'|'share'|'cooldown'|'gold'}} Send with room.sendEvent. */
+function sendGift(P, toId, share) {
+  const c = cdState(P);
+  if (c.mode !== 'team') return { ok: false, reason: 'mode' };
+  if (toId == null || toId === '') return { ok: false, reason: 'target' };
+  if (!CD_GIFT_SHARES.includes(share)) return { ok: false, reason: 'share' };
+  if (cdGiftReadyIn(P) > 0) return { ok: false, reason: 'cooldown' };
+  const amount = Math.floor(P.gold * share);
+  if (!(amount >= 1)) return { ok: false, reason: 'gold' };
+  P.gold -= amount;
+  c.giftAt = P.time;
+  const gid = `${(P.seed >>> 0).toString(36)}.g${c.gifts++}`;
+  c.gifted += amount;
+  return { ok: true, amount, event: { type: 'gift', data: { gid, to: toId, amount } } };
+}
+/** Receiver side of a gift event {id, from, data:{gid, to, amount}}: added once.
+ * @returns {{status:'applied'|'dup'|'ignored', amount?}} */
+function applyGift(P, ev, myId) {
+  const d = (ev && ev.data) || {};
+  if (myId != null && d.to !== myId) return { status: 'ignored' };
+  const amount = Number(d.amount);
+  if (!(amount >= 1) || !Number.isFinite(amount)) return { status: 'ignored' };
+  if (!cdRemember(cdState(P), 'gift:' + String(d.gid || ev.id))) return { status: 'dup' };
+  P.gold += Math.floor(amount);
+  return { status: 'applied', amount: Math.floor(amount) };
+}
+
 // ---- battle.js ----
 // Battle rules engine: one round's player state P and every action on it.
 // P is a plain JSON-serializable object (saved to localStorage on refresh). Time is the round's
@@ -872,14 +971,15 @@ function applyPay(P, ev, myId) {
 
 
 
-/** @returns {object} P: a fresh player (same for everyone: START_GOLD, bare hands, 1 ticket). */
-function newPlayer(seed) {
+/** @returns {object} P: a fresh player (same for everyone: START_GOLD, bare hands, 1 ticket).
+ * mode: the room mode ('solo' | 'team'), picks the card deck. */
+function newPlayer(seed, mode = 'solo') {
   return {
     seed: seed >>> 0, time: 0,
     gold: START_GOLD, tickets: 1, pity: 0, ticketsBought: 0,
     inv: [], equip: null, nextUid: 1, bareAt: 0,
     autoLv: 0, autoAcc: 0, stage: 1, maxStage: 1, kills: 0, monster: null,
-    bestLv: 0, cards: cdNew(),
+    bestLv: 0, cards: cdNew(mode),
     stats: { kills: 0, enhances: 0, destroys: 0, pulls: 0, bestRarity: -1, attacks: 0 },
   };
 }
@@ -923,10 +1023,11 @@ function battleOdds(P) {
   return cdOdds(P, effectiveOdds(P), it ? it.lv : 0).odds;
 }
 
-/** Enhance the equipped weapon (uses up pending curse / hammer / blessing, see cdOdds).
- * @returns {{ok:boolean, result:'success'|'down'|'destroy'|'max'|'nogold'|'noweapon', lv:number, events:object[]}}
+/** Enhance the equipped weapon (uses up pending curse / hammer / blessing, see cdOdds; a pending
+ * 수호 turns a destroy roll into 'guard': weapon and level kept, the guard used up).
+ * @returns {{ok:boolean, result:'success'|'down'|'destroy'|'guard'|'max'|'nogold'|'noweapon', lv:number, events:object[]}}
  * events: {type:'enhance', result:'success'|'down', id, from, lv} or
- *         {type:'destroy', id, lv, refund, equipped:{id,lv}|null}. */
+ *         {type:'destroy', id, lv, refund, equipped:{id,lv}|null} or {type:'guard', id, lv}. */
 function enhance(P, rng, now = P.time) {
   const item = equippedItem(P);
   if (!item) return { ok: false, result: 'noweapon', lv: 0, events: [] };
@@ -936,7 +1037,7 @@ function enhance(P, rng, now = P.time) {
   P.gold -= cost;
   P.stats.enhances++;
   const { odds: { success, destroy }, use } = cdOdds(P, effectiveOdds(P), item.lv);
-  cdConsume(P, use);
+  cdConsume(P, { ...use, guard: false });
   const r = rng(), from = item.lv;
   if (r < success || r < 1 - destroy) {
     const result = r < success ? 'success' : 'down';
@@ -944,6 +1045,10 @@ function enhance(P, rng, now = P.time) {
     item.at = now;
     if (item.lv > P.bestLv) P.bestLv = item.lv;
     return { ok: true, result, lv: item.lv, events: [{ type: 'enhance', result, id: item.id, from, lv: item.lv }] };
+  }
+  if (use.guard) {
+    cdConsume(P, { guard: true });
+    return { ok: true, result: 'guard', lv: item.lv, events: [{ type: 'guard', id: item.id, lv: item.lv }] };
   }
   const refund = Math.round(enhanceSpent(item.lv) * traitOf(P, 'shard') * DESTROY_REFUND_PER_SHARD);
   P.gold += refund;
@@ -1526,6 +1631,7 @@ const NET_MSG = {
   NOT_READY: '모두 준비해야 시작할 수 있어요',
   BAD_SETTINGS: '설정 값이 올바르지 않아요',
   NOT_TEAM: '팀전에서만 할 수 있어요',
+  TEAM_EMPTY: '모든 팀에 1명 이상 있어야 시작할 수 있어요',
   REPLACED: '다른 곳에서 같은 닉네임으로 들어왔어요',
   REMOVED: '방에서 나가졌어요',
 };
@@ -1731,7 +1837,7 @@ function netRoom(transport, nickname, opts) {
     if (st.round && hostNow() >= st.round.endAt + T.endGrace) {
       const all = { ...snaps };
       let results = null;
-      try { results = opts.computeResults ? opts.computeResults(netClone(all), view()) : null; } catch (e) {
+      try { results = opts.computeResults ? opts.computeResults(netClone(all), view(), { ...st.settings }) : null; } catch (e) {
         if (typeof console !== 'undefined') console.error(e);
       }
       const next = netClone(st);
@@ -1814,7 +1920,7 @@ function netRoom(transport, nickname, opts) {
     if (!pl) return;
     if (kind === 'ready') pl.ready = !!value;
     else if (kind === 'team') {
-      if (next.settings.mode !== 'team' || !Number.isInteger(value) || value < 1 || value > next.settings.teams) return;
+      if (next.round || next.settings.mode !== 'team' || !Number.isInteger(value) || value < 1 || value > next.settings.teams) return;
       pl.team = value;
     } else return;
     commit(next);
@@ -1987,6 +2093,7 @@ function netRoom(transport, nickname, opts) {
     setReady(v) { return selfChange('ready', !!v); },
     setTeam(team) {
       if (st.settings.mode !== 'team') return netFail(NET_MSG.NOT_TEAM);
+      if (st.round) return netFail(NET_MSG.IN_ROUND);
       if (!Number.isInteger(team) || team < 1 || team > st.settings.teams) return netFail(NET_MSG.BAD_SETTINGS);
       return selfChange('team', team);
     },
@@ -2007,10 +2114,13 @@ function netRoom(transport, nickname, opts) {
       const online = st.players.filter((p) => isLive(p.connId));
       if (online.length < NET_MIN_PLAYERS) return netFail(NET_MSG.NEED_PLAYERS);
       if (online.some((p) => p.connId !== connId && !p.ready)) return netFail(NET_MSG.NOT_READY);
+      if (st.settings.mode === 'team') {
+        for (let t = 1; t <= st.settings.teams; t++) if (!online.some((p) => p.team === t)) return netFail(NET_MSG.TEAM_EMPTY);
+      }
       const next = netClone(st);
       next.players = next.players.filter((p) => isLive(p.connId)); // offline lobby members are dropped
       const startAt = Math.round(hostNow()) + NET_COUNTDOWN_MS;
-      next.round = { seed: Math.floor(random() * 2 ** 31), startAt, endAt: startAt + next.settings.minutes * 60000 };
+      next.round = { seed: Math.floor(random() * 2 ** 31), startAt, endAt: startAt + next.settings.minutes * 60000, mode: next.settings.mode };
       next.roundNo = st.roundNo + 1;
       next.results = null;
       commit(next);
@@ -2045,7 +2155,7 @@ function netRoom(transport, nickname, opts) {
 }
 
 // Create a new room (random free code) and become its host.
-// opts: { now, tabId, random, computeResults(snapshots, players), code, ...timeouts }
+// opts: { now, tabId, random, computeResults(snapshots, players, settings), code, ...timeouts }
 async function createRoom(transport, nickname, opts = {}) {
   const room = netRoom(transport, netNick(nickname), opts);
   try { await room.create(); } catch (e) { room.shutdown(); throw e; }
@@ -2221,13 +2331,43 @@ function plAdvance(P, rng, elapsed) {
 function plSnapshot(P) {
   cdState(P);
   return { ...snapshot(P), bestLv: P.bestLv, destroys: P.stats.destroys, enhances: P.stats.enhances,
-    pulls: P.stats.pulls, kills: P.stats.kills, attacks: P.stats.attacks || 0, shield: cdShielded(P) };
+    pulls: P.stats.pulls, kills: P.stats.kills, attacks: P.stats.attacks || 0, shield: cdShielded(P),
+    cardsPlayed: P.cards.played || 0, gifts: P.cards.gifts || 0, gifted: P.cards.gifted || 0 };
+}
+
+// ---- teams (spec §5.1): team n (1-based) -> name / color, shown in the lobby, cards and results
+const PL_TEAMS = [
+  { name: '레드팀', short: '레드', color: '#ff6a5a' },
+  { name: '블루팀', short: '블루', color: '#5aa8ff' },
+  { name: '그린팀', short: '그린', color: '#6ee07a' },
+  { name: '옐로팀', short: '옐로', color: '#ffd23a' },
+];
+function plTeam(n) { return PL_TEAMS[(n || 1) - 1] || PL_TEAMS[0]; }
+// Team counts the host can pick for a headcount: 2 always, 3/4 once every team can have 2 players.
+function plTeamChoices(headcount) { return [2, 3, 4].filter((t) => t === 2 || headcount >= 2 * t); }
+
+// Can `me` aim at `target`? kind: 'attack' (attack cards), 'ally' (수호) or 'gift' (gold).
+// Only online players other than me; solo: attacks on anyone, no ally / gift; team: attacks only
+// on the other teams, ally / gift only on my team.
+function plCanTarget(me, target, mode, kind) {
+  if (!me || !target || target.id === me.id || !target.online) return false;
+  if (mode !== 'team') return kind === 'attack';
+  const same = target.team === me.team;
+  return kind === 'attack' ? !same : same;
+}
+function plTargetIds(players, myId, mode, kind) {
+  const me = (players || []).find((p) => p.id === myId);
+  return (players || []).filter((p) => plCanTarget(me, p, mode, kind)).map((p) => p.id);
 }
 
 const PL_NEVER = 1e15; // lvReachedAt of a player without a snapshot (JSON has no Infinity)
 // The host's judgement at endAt: every round member (offline ones by their last snapshot),
-// ranked by battle.rankPlayers. @returns {{id, nickname, rank, score, weapon, gold, bestLv, destroys, enhances, pulls}[]}
-function plComputeResults(snapshots, players) {
+// ranked by battle.rankPlayers. @returns {{id, nickname, team, rank, score, weapon, gold, bestLv, destroys, enhances, pulls,
+// attacks, cardsPlayed, gifts, gifted}[]}
+// Team mode (settings.mode 'team'): {mode:'team', teams:[{team, rank, score, bestId, members}], players}
+// teams ranked by battle.rankTeams (the team's best weapon); players team by team (team rank
+// order), best first inside a team, each with teamRank and their own overall rank.
+function plComputeResults(snapshots, players, settings) {
   const list = (players || []).map((p) => {
     const s = (snapshots && snapshots[p.id]) || null;
     return {
@@ -2237,13 +2377,28 @@ function plComputeResults(snapshots, players) {
       lvReachedAt: s && Number.isFinite(s.lvReachedAt) ? s.lvReachedAt : PL_NEVER,
       gold: s ? s.gold || 0 : 0, bestLv: s ? s.bestLv || 0 : 0, destroys: s ? s.destroys || 0 : 0,
       enhances: s ? s.enhances || 0 : 0, pulls: s ? s.pulls || 0 : 0, attacks: s ? s.attacks || 0 : 0,
+      team: p.team ?? null, cardsPlayed: s ? s.cardsPlayed || 0 : 0, gifts: s ? s.gifts || 0 : 0, gifted: s ? s.gifted || 0 : 0,
     };
   });
   const byId = new Map(list.map((x) => [x.id, x]));
-  return rankPlayers(list).map(({ id, rank }) => {
+  const ranked = rankPlayers(list).map(({ id, rank }) => {
     const { lvReachedAt, ...rest } = byId.get(id);
     return { ...rest, rank };
   });
+  if (!settings || settings.mode !== 'team') return ranked;
+  const teamNos = [...new Set(list.map((x) => x.team))].filter((t) => t != null).sort((a, b) => a - b);
+  const teams = rankTeams(teamNos.map((t) => ({ id: t, players: list.filter((x) => x.team === t) }))).map((t) => ({
+    team: t.id, rank: t.rank, score: t.best ? t.best.score : BARE_ATK, bestId: t.best ? t.best.id : null,
+    members: ranked.filter((r) => r.team === t.id).map((r) => r.id),
+  }));
+  const out = [];
+  for (const t of teams) for (const r of ranked) if (r.team === t.team) out.push({ ...r, teamRank: t.rank });
+  return { mode: 'team', teams, players: out };
+}
+// The player list of a results value (solo: the array itself, team: .players).
+function plResultPlayers(results) {
+  if (Array.isArray(results)) return results;
+  return results && Array.isArray(results.players) ? results.players : [];
 }
 
 // Result highlights (spec §5.4): 최고 강화 / 최다 파괴 / 최다 방해 (attack cards played).
@@ -2314,6 +2469,7 @@ function plCardLine(type, data, fromId, who) {
     if (d.target == null) return { text: `${who(fromId)} ${c.name} 사용!`, color: c.color };
     return { text: `${who(fromId)} → ${who(d.target)} ${c.name}!`, color: c.color };
   }
+  if (type === 'gift') return { text: `${who(fromId)} → ${who(d.to)} ${formatNum(d.amount || 0)}G 송금`, color: '#ffd23a' };
   if (type === 'pay') return { text: `${who(d.to)} 도둑: ${who(d.by)}에게서 ${formatNum(d.amount || 0)}G 훔침`, color: CARDS.thief.color };
   if (type === 'cardres' && d.blocked) {
     const c = CARDS[d.card];
@@ -5562,6 +5718,7 @@ function createAudio() {
 // Plain DOM over the markup in index.template.html. Top-level names are lb*/LB_* (bundling).
 
 
+
 const lb$ = (id) => document.getElementById(id);
 let lbScreenName = '';
 
@@ -5582,7 +5739,8 @@ function lbEl(tag, cls, text) {
   return e;
 }
 
-// handlers: onCreate(), onJoin(code), onLogout(), onReady(bool), onStart(), onMinutes(n), onLeave()
+// handlers: onCreate(), onJoin(code), onLogout(), onReady(bool), onStart(), onMinutes(n), onLeave(),
+//   onMode('solo'|'team'), onTeams(n), onTeam(n) (my team), onShuffle()
 function createLobbyUI(handlers) {
   let busy = false;
   let room = null;
@@ -5607,6 +5765,13 @@ function createLobbyUI(handlers) {
   for (const b of document.querySelectorAll('.minBtn')) {
     b.addEventListener('click', () => handlers.onMinutes(Number(b.dataset.min)));
   }
+  for (const b of document.querySelectorAll('.modeBtn')) b.addEventListener('click', () => handlers.onMode(b.dataset.mode));
+  for (const b of document.querySelectorAll('.teamsBtn')) b.addEventListener('click', () => handlers.onTeams(Number(b.dataset.teams)));
+  lb$('shuffleBtn').addEventListener('click', () => handlers.onShuffle());
+  lb$('roomPlayers').addEventListener('click', (e) => {
+    const b = e.target.closest('.joinTeam');
+    if (b) handlers.onTeam(Number(b.dataset.team));
+  });
   lb$('copyCode').addEventListener('click', () => {
     const code = room ? room.code : '';
     try { navigator.clipboard.writeText(code).then(() => { lb$('copyCode').textContent = '복사됨!'; }, () => {}); } catch { /* ignore */ }
@@ -5635,23 +5800,65 @@ function createLobbyUI(handlers) {
     if (!room || lbScreenName !== 'room') return;
     lb$('roomCode').textContent = room.code;
     const players = room.players, me = room.me, isHost = room.isHost;
+    const s = room.settings, team = s.mode === 'team';
     const list = lb$('roomPlayers');
     list.textContent = '';
-    for (const p of players) {
+    list.classList.toggle('teams', team);
+    const row = (p) => {
       const li = lbEl('li', 'rp' + (me && p.id === me.id ? ' me' : '') + (p.online ? '' : ' off'));
       li.dataset.nick = p.nickname;
+      if (team) li.dataset.team = p.team;
       li.appendChild(lbEl('span', 'nk', p.nickname));
       if (!p.online) li.appendChild(lbEl('span', 'tag wait', '연결 끊김'));
       else if (p.isHost) li.appendChild(lbEl('span', 'tag host', '방장'));
       else li.appendChild(lbEl('span', 'tag ' + (p.ready ? 'ready' : 'wait'), p.ready ? '준비 완료' : '대기 중'));
-      list.appendChild(li);
-    }
-    const slots = Math.min(NET_MAX_PLAYERS, Math.max(4, players.length + (players.length % 2)));
-    for (let i = players.length; i < slots; i++) {
-      list.appendChild(lbEl('li', 'rpEmpty', '빈 자리'));
+      return li;
+    };
+    if (team) {
+      // one block per team (team color), with a [여기로] button to move myself there
+      list.style.setProperty('--cols', s.teams === 3 ? 3 : 2);
+      for (let t = 1; t <= s.teams; t++) {
+        const T = plTeam(t), members = players.filter((p) => p.team === t);
+        const blk = lbEl('li', 'tblk');
+        blk.dataset.team = t;
+        blk.style.setProperty('--tc', T.color);
+        const th = lbEl('div', 'th', T.name);
+        th.appendChild(lbEl('span', 'n', `${members.length}명`));
+        if (me && me.team !== t) {
+          const b = lbEl('button', 'btn ghost joinTeam', '여기로');
+          b.type = 'button'; b.dataset.team = t;
+          th.appendChild(b);
+        }
+        blk.appendChild(th);
+        const ul = lbEl('ul', null);
+        ul.style.cssText = 'list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px';
+        for (const p of members) ul.appendChild(row(p));
+        if (!members.length) ul.appendChild(lbEl('li', 'none', '비어 있음'));
+        blk.appendChild(ul);
+        list.appendChild(blk);
+      }
+    } else {
+      for (const p of players) list.appendChild(row(p));
+      const slots = Math.min(NET_MAX_PLAYERS, Math.max(4, players.length + (players.length % 2)));
+      for (let i = players.length; i < slots; i++) {
+        list.appendChild(lbEl('li', 'rpEmpty', '빈 자리'));
+      }
     }
     lb$('roomCount').textContent = `${players.length}/${NET_MAX_PLAYERS}명`;
-    const s = room.settings;
+    for (const b of document.querySelectorAll('.modeBtn')) {
+      b.classList.toggle('on', b.dataset.mode === s.mode);
+      b.disabled = !isHost;
+    }
+    lb$('teamRow').hidden = !team;
+    const choices = plTeamChoices(players.length);
+    for (const b of document.querySelectorAll('.teamsBtn')) {
+      const n = Number(b.dataset.teams);
+      b.classList.toggle('on', n === s.teams);
+      b.disabled = !isHost || (!choices.includes(n) && n !== s.teams);
+      b.title = choices.includes(n) ? '' : `${n * 2}명부터 (팀당 2명)`;
+    }
+    lb$('shuffleBtn').hidden = !isHost;
+    lb$('teamNote').textContent = isHost ? '' : '각자 팀을 골라요';
     for (const b of document.querySelectorAll('.minBtn')) {
       b.classList.toggle('on', Number(b.dataset.min) === s.minutes);
       b.disabled = !isHost;
@@ -5659,12 +5866,13 @@ function createLobbyUI(handlers) {
     lb$('roomHostNote').textContent = isHost ? '' : '방장이 정해요';
     const online = players.filter((p) => p.online);
     const waiting = online.filter((p) => !p.isHost && !p.ready).length;
+    const emptyTeam = team && Array.from({ length: s.teams }, (_, i) => i + 1).some((t) => !online.some((p) => p.team === t));
     lb$('readyBtn').hidden = isHost;
     lb$('startBtn').hidden = !isHost;
     if (isHost) {
-      lb$('startBtn').disabled = online.length < NET_MIN_PLAYERS || waiting > 0;
+      lb$('startBtn').disabled = online.length < NET_MIN_PLAYERS || waiting > 0 || emptyTeam;
       lb$('startBtn').textContent = online.length < NET_MIN_PLAYERS ? `${NET_MIN_PLAYERS}명부터 시작`
-        : waiting ? `준비 대기 (${waiting}명)` : '시작!';
+        : waiting ? `준비 대기 (${waiting}명)` : emptyTeam ? '빈 팀이 있어요' : '시작!';
     } else {
       const ready = !!(me && me.ready);
       lb$('readyBtn').textContent = ready ? '준비 취소' : '준비';
@@ -5749,8 +5957,9 @@ function createRoundUI(deps) {
   let S = null; // { room, round, P, rng, myId, nick }
   let raf = 0, tickTimer = 0, snapForced = 0, started = false, ended = false, lastUi = 0, selUid = null, lastFinal = false;
   let attackClicks = 0, clickHintAt = -Infinity;
-  let aim = null; // hand index of the attack card waiting for a target
-  const cardLog = { played: 0, received: 0, blocked: 0, paid: 0, sentReplies: 0 }; // test hook
+  let aim = null; // hand index of the attack / ally card waiting for a target
+  let giftAim = null; // gift share waiting for a teammate (team mode, 2+ teammates online)
+  const cardLog = { played: 0, received: 0, blocked: 0, paid: 0, sentReplies: 0, guards: 0, giftsSent: 0, giftsGot: 0, giftGold: 0 }; // test hook
   let hitTimer = 0;
   const clickTimes = [];
   const gachaTimers = [];
@@ -5857,6 +6066,11 @@ function createRoundUI(deps) {
     } else if (r.result === 'down') {
       fx.down(r.lv); audio.sfx('down');
       note('enhMsg', `강화 실패… +${oldLv} → +${r.lv}`, 'c-down');
+    } else if (r.result === 'guard') {
+      audio.sfx('equip');
+      note('enhMsg', `수호가 파괴를 막았어요! +${oldLv} 유지`, 'c-cyan', 4000);
+      bigHit('수호!', `+${oldLv} ${w.name} 파괴를 막았어요`, '', CARDS.guard.color, true);
+      feed({ text: `수호 발동: +${oldLv} ${w.name} 파괴를 막음`, color: CARDS.guard.color }, true);
     } else {
       const ev = r.events[0];
       fx.shatter(w.spriteId); audio.sfx('destroy');
@@ -5968,7 +6182,8 @@ function createRoundUI(deps) {
     } else sub.appendChild(rdEl('span', null, '뽑기로 무기를 얻으세요'));
     const o = it && it.lv < MAX_LV ? battleOdds(P) : { success: 0, down: 0, destroy: 0 };
     rd$('barS').style.width = rdPct(o.success); rd$('barD').style.width = rdPct(o.down); rd$('barX').style.width = rdPct(o.destroy);
-    rd$('oS').textContent = rdPct(o.success); rd$('oD').textContent = rdPct(o.down); rd$('oX').textContent = rdPct(o.destroy);
+    rd$('oS').textContent = rdPct(o.success); rd$('oD').textContent = rdPct(o.down);
+    rd$('oX').textContent = rdPct(o.destroy) + (cdState(P).guard > 0 && o.destroy > 0 ? ' 수호' : '');
     const cost = it && it.lv < MAX_LV ? enhanceCost(it.lv) : 0;
     rd$('enhCost').textContent = it ? (it.lv >= MAX_LV ? '최대' : `${formatNum(cost)}G`) : '-';
     rd$('enhanceBtn').disabled = !act || !it || it.lv >= MAX_LV || P.gold < cost;
@@ -6028,19 +6243,32 @@ function createRoundUI(deps) {
     const p = S ? S.room.players.find((x) => x.id === id) : null;
     return p ? p.nickname : '누군가';
   };
-  function setAim(i) {
-    aim = i;
-    document.body.classList.toggle('aiming', aim != null);
+  const teamOf = (id) => { const p = S ? S.room.players.find((x) => x.id === id) : null; return p ? p.team : null; };
+  const mode = () => (S ? S.mode : 'solo');
+  // What I am aiming: 'attack' | 'ally' (a hand card) | 'gift' | null.
+  function aimKind() {
+    if (aim != null) { const h = S && cdState(S.P).hand[aim]; return h ? CARDS[h.card].kind : null; }
+    return giftAim != null ? 'gift' : null;
+  }
+  function setAim(i, share = null) {
+    aim = i; giftAim = share;
+    const k = aimKind();
+    document.body.classList.toggle('aiming', k != null);
+    document.body.classList.toggle('friendly', k === 'ally' || k === 'gift');
     handKey = '';
     refresh(true);
   }
+  const clearAim = () => { aim = null; giftAim = null; document.body.classList.remove('aiming', 'friendly'); };
   let handKey = '';
   function renderHand() {
     const P = S.P, c = cdState(P), act = canAct();
-    if (aim != null && (!act || !c.hand[aim] || CARDS[c.hand[aim].card].kind !== 'attack')) { aim = null; document.body.classList.remove('aiming'); }
-    rd$('handNext').textContent = aim != null ? '대상을 고르세요 · Esc 취소'
+    if (aim != null && (!act || !c.hand[aim] || CARDS[c.hand[aim].card].kind === 'self')) clearAim();
+    if (giftAim != null && (!act || cdGiftReadyIn(P) > 0)) clearAim();
+    const ak = aimKind();
+    rd$('handNext').textContent = ak === 'gift' ? '보낼 팀원을 고르세요 · Esc 취소' : ak === 'ally' ? '팀원을 고르세요 · Esc 취소' : ak ? '대상을 고르세요 · Esc 취소'
       : !started || ended ? '' : `다음 카드 ${Math.ceil(Math.max(0, cdNextDealIn(P)) / 1000)}초`;
-    rd$('handNext').style.color = aim != null ? '#ff8a7a' : '';
+    rd$('handNext').style.color = ak === 'attack' ? '#ff8a7a' : ak ? '#8ab8ff' : '';
+    renderGift();
     const key = c.hand.map((h) => h.card).join(',') + '|' + aim + '|' + act;
     if (key !== handKey) {
       handKey = key;
@@ -6050,10 +6278,10 @@ function createRoundUI(deps) {
         const h = c.hand[i];
         if (!h) { const e = rdEl('div', 'hcard empty'); e.appendChild(rdEl('span', null, '빈 칸')); box.appendChild(e); continue; }
         const d = CARDS[h.card];
-        const b = rdEl('button', 'hcard ' + (d.kind === 'attack' ? 'atk' : 'def') + (aim === i ? ' aim' : ''));
+        const b = rdEl('button', 'hcard ' + (d.kind === 'attack' ? 'atk' : d.kind === 'ally' ? 'ally' : 'def') + (aim === i ? ' aim' : ''));
         b.type = 'button'; b.dataset.i = i; b.dataset.card = h.card; b.disabled = !act;
         b.style.setProperty('--cc', d.color);
-        b.title = `${d.kind === 'attack' ? '공격 카드 — 대상을 골라요' : '방어 카드 — 바로 사용'}: ${d.desc}`;
+        b.title = `${d.kind === 'attack' ? '공격 카드 — 대상을 골라요' : d.kind === 'ally' ? '팀 카드 — 팀원을 골라요' : '방어 카드 — 바로 사용'}: ${d.desc}`;
         b.appendChild(rdEl('b', null, d.name));
         b.appendChild(rdEl('span', null, d.short));
         box.appendChild(b);
@@ -6066,6 +6294,7 @@ function createRoundUI(deps) {
     if (c.bless) fx.push(['축복' + (c.bless > 1 ? ' ×' + c.bless : ''), CARDS.bless.color]);
     if (c.curse) fx.push(['저주' + (c.curse > 1 ? ' ×' + c.curse : ''), CARDS.curse.color]);
     if (c.hammer) fx.push(['망치 고장' + (c.hammer > 1 ? ' ×' + c.hammer : ''), CARDS.hammer.color]);
+    if (c.guard) fx.push(['수호' + (c.guard > 1 ? ' ×' + c.guard : ''), CARDS.guard.color]);
     if (c.confuseUntil > P.time) fx.push(['혼란 ' + left(c.confuseUntil) + '초', CARDS.confuse.color]);
     const fk = fx.map((x) => x[0]).join(',');
     const fb = rd$('cardFx');
@@ -6080,28 +6309,80 @@ function createRoundUI(deps) {
     const b = e.target.closest('.hcard');
     if (!b || b.disabled || !b.dataset.card || !canAct()) return;
     const i = Number(b.dataset.i);
-    if (CARDS[b.dataset.card].kind === 'attack') { setAim(aim === i ? null : i); return; }
+    if (CARDS[b.dataset.card].kind !== 'self') { setAim(aim === i ? null : i); return; }
     doCard(i, null);
   });
   rd$('cards').addEventListener('click', (e) => {
-    if (aim == null) return;
+    const k = aimKind();
+    if (!k) return;
     const c = e.target.closest('.pcard.tgt');
     if (!c) return;
-    doCard(aim, c.dataset.id);
+    if (k === 'gift') doGift(giftAim, c.dataset.id);
+    else doCard(aim, c.dataset.id);
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && aim != null) setAim(null); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && aimKind()) setAim(null); });
+  // can I aim `kind` at player id? (online, team rules: attacks only on the other teams)
+  function canTarget(id, kind) {
+    const ps = S.room.players;
+    return plCanTarget(ps.find((p) => p.id === S.myId), ps.find((p) => p.id === id), mode(), kind);
+  }
   function doCard(i, target) {
     if (!canAct()) return;
+    const h = cdState(S.P).hand[i];
+    const kind = h && CARDS[h.card] ? CARDS[h.card].kind : null;
+    if (kind && kind !== 'self' && !canTarget(target, kind)) { clearAim(); refresh(true); return; }
     const r = playCard(S.P, i, target);
-    aim = null; document.body.classList.remove('aiming');
+    clearAim();
     if (!r.ok) return;
     cardLog.played++;
     S.room.sendEvent(r.event.type, r.event.data);
     feed(plCardLine('card', r.event.data, S.myId, nickOf), true);
     const d = CARDS[r.card];
     audio.sfx(d.kind === 'attack' ? 'buy' : 'equip');
+    if (d.kind === 'ally') bigHit(d.name + '!', `${nickOf(target)}의 다음 파괴를 막아줘요`, '', d.color, true);
     if (d.kind === 'self') bigHit(d.name + '!', r.card === 'shield' ? '30초간 공격 카드 무효' : d.desc.replace(/^내 /, ''), '', d.color, true);
     acted();
+  }
+  // ---- team gold gift (10 s cooldown): one online teammate -> sent at once, more -> pick one
+  rd$('giftRow').addEventListener('click', (e) => {
+    const b = e.target.closest('.giftBtn');
+    if (!b || b.disabled || !canAct()) return;
+    const share = Number(b.dataset.share);
+    const mates = plTargetIds(S.room.players, S.myId, mode(), 'gift');
+    if (mates.length === 1) { doGift(share, mates[0]); return; }
+    setAim(null, giftAim === share ? null : share);
+  });
+  function doGift(share, to) {
+    if (!canAct() || !canTarget(to, 'gift')) { clearAim(); refresh(true); return; }
+    const r = sendGift(S.P, to, share);
+    clearAim();
+    if (!r.ok) {
+      if (r.reason === 'gold') note('enhMsg', '보낼 골드가 없어요', 'c-bad');
+      refresh(true);
+      return;
+    }
+    cardLog.giftsSent++;
+    S.room.sendEvent(r.event.type, r.event.data);
+    feed({ text: `${nickOf(to)}에게 ${formatNum(r.amount)}G 송금`, color: '#ffd23a' }, true);
+    audio.sfx('sell');
+    acted();
+  }
+  let giftKey = '';
+  function renderGift() {
+    const row = rd$('giftRow');
+    const on = mode() === 'team';
+    row.hidden = !on;
+    if (!on) return;
+    const wait = cdGiftReadyIn(S.P);
+    const mates = plTargetIds(S.room.players, S.myId, mode(), 'gift').length;
+    const key = [canAct(), wait > 0, mates, giftAim, S.P.gold > 0].join('|');
+    rd$('giftCd').textContent = wait > 0 ? `${Math.ceil(wait / 1000)}초 후` : mates ? '' : '팀원 없음';
+    if (key === giftKey) return;
+    giftKey = key;
+    for (const b of row.querySelectorAll('.giftBtn')) {
+      b.disabled = !canAct() || wait > 0 || !mates || !(S.P.gold > 0);
+      b.classList.toggle('aim', giftAim === Number(b.dataset.share));
+    }
   }
   function bigHit(title, sub, top, color, mini) {
     const el = rd$('hitBig');
@@ -6119,8 +6400,17 @@ function createRoundUI(deps) {
     const d = e.data || {};
     if (e.type === 'card') {
       if (d.target !== S.myId) { feed(plCardLine('card', d, e.from, nickOf), false); return; }
-      const r = applyCard(S.P, e, S.myId);
+      const r = applyCard(S.P, e, S.myId, (from) => mode() === 'team' && teamOf(from) === teamOf(S.myId));
       if (r.status === 'dup' || r.status === 'ignored') return;
+      if (d.card === 'guard') {
+        cardLog.guards++;
+        const from = nickOf(e.from);
+        bigHit('수호!', '다음 강화가 파괴되면 막아줘요', `${from}의 도움`, CARDS.guard.color, true);
+        feed({ text: `${from} → 나 수호! 다음 파괴를 막아줘요`, color: CARDS.guard.color }, true);
+        audio.sfx('equip');
+        acted();
+        return;
+      }
       if (r.reply) { S.room.sendEvent(r.reply.type, r.reply.data); cardLog.sentReplies++; }
       const c = CARDS[d.card], from = nickOf(e.from);
       if (r.status === 'blocked') {
@@ -6139,7 +6429,15 @@ function createRoundUI(deps) {
       return;
     }
     if (d.to === S.myId) {
-      if (e.type === 'pay') {
+      if (e.type === 'gift') {
+        const r = applyGift(S.P, e, S.myId);
+        if (r.status !== 'applied') return;
+        cardLog.giftsGot++; cardLog.giftGold += r.amount;
+        bigHit(`+${formatNum(r.amount)}G`, `${nickOf(e.from)}의 송금`, '팀원 지원', '#ffd23a', true);
+        feed({ text: `${nickOf(e.from)} → 나 ${formatNum(r.amount)}G 송금`, color: '#ffd23a' }, true);
+        audio.sfx('sell');
+        acted();
+      } else if (e.type === 'pay') {
         const r = applyPay(S.P, e, S.myId);
         if (r.status !== 'applied') return;
         cardLog.paid++;
@@ -6168,24 +6466,62 @@ function createRoundUI(deps) {
     const byId = new Map(list.map((x) => [x.id, x]));
     return ranked.map((r) => ({ ...byId.get(r.id), rank: r.rank }));
   }
+  // team mode: live team ranking by each team's best weapon (battle.rankTeams)
+  function liveTeams(rows) {
+    const nos = [...new Set(rows.map((r) => r.p.team))].filter((t) => t != null).sort((a, b) => a - b);
+    const key = (r) => (r.s ? { id: r.id, ...r.s } : { id: r.id, score: BARE_ATK, weapon: null, lvReachedAt: 1e15 });
+    return rankTeams(nos.map((t) => ({ id: t, players: rows.filter((r) => r.p.team === t).map(key) })));
+  }
   function renderCards() {
-    const rows = liveRanking();
+    let rows = liveRanking();
+    const team = mode() === 'team';
     const mine = rows.find((r) => r.id === S.myId);
-    rd$('myRank').querySelector('b').textContent = mine ? `${mine.rank}/${rows.length}` : '-';
-    const key = JSON.stringify(rows.map((r) => [r.id, r.rank, r.p.online, r.p.nickname, r.s && r.s.weapon, r.s && r.s.score, r.s && Math.round(Math.log10(1 + r.s.gold) * 10), r.s && r.s.stage, r.s && r.s.shield]));
+    const teams = team ? liveTeams(rows) : [];
+    const myTeam = mine ? mine.p.team : null;
+    if (team) {
+      const tr = teams.find((t) => t.id === myTeam);
+      rd$('myRank').firstChild.textContent = '팀 순위 ';
+      rd$('myRank').querySelector('b').textContent = tr ? `${tr.rank}/${teams.length}` : '-';
+      const order = new Map(teams.map((t, i) => [t.id, i]));
+      rows = [...rows].sort((a, b) => (order.get(a.p.team) ?? 9) - (order.get(b.p.team) ?? 9) || a.rank - b.rank);
+    } else {
+      rd$('myRank').firstChild.textContent = '내 순위 ';
+      rd$('myRank').querySelector('b').textContent = mine ? `${mine.rank}/${rows.length}` : '-';
+    }
+    const ak = aimKind();
+    const key = JSON.stringify([ak, teams.map((t) => [t.id, t.rank, t.best && t.best.score]), rows.map((r) => [r.id, r.rank, r.p.online, r.p.team, r.p.nickname, r.s && r.s.weapon, r.s && r.s.score, r.s && Math.round(Math.log10(1 + r.s.gold) * 10), r.s && r.s.stage, r.s && r.s.shield])]);
     if (key === cardsKey) return;
     cardsKey = key;
+    rd$('cardsTitle').textContent = team ? '팀 순위' : '실시간 순위';
+    rd$('cardsSub').textContent = team ? '팀 최강 무기 기준' : '공격력 기준';
+    const bar = rd$('teamBar');
+    bar.textContent = '';
+    for (const t of teams) {
+      const T = plTeam(t.id);
+      const d = rdEl('div', 'tb' + (t.id === myTeam ? ' mine' : ''));
+      d.style.setProperty('--tc', T.color);
+      d.dataset.team = t.id;
+      d.appendChild(document.createTextNode(`${t.rank}위 `));
+      d.appendChild(rdEl('b', null, T.short));
+      d.appendChild(document.createTextNode(' '));
+      d.appendChild(rdEl('i', null, t.best ? formatNum(t.best.score) : '-'));
+      bar.appendChild(d);
+    }
     const box = rd$('cards');
     for (const c of [...box.querySelectorAll('.pcard')]) c.remove();
     for (const r of rows) {
-      const c = rdEl('div', 'pcard' + (r.id === S.myId ? ' me' : (r.p.online ? ' tgt' : '')) + (r.p.online ? '' : ' off'));
+      const tgt = r.id !== S.myId && r.p.online && canTarget(r.id, ak || 'attack');
+      const c = rdEl('div', 'pcard' + (r.id === S.myId ? ' me' : '') + (tgt ? ' tgt' : '') + (r.p.online ? '' : ' off') + (team ? ' tm' : ''));
       c.dataset.nick = r.p.nickname;
       c.dataset.id = r.id;
+      if (team) { c.dataset.team = r.p.team; c.style.setProperty('--tc', plTeam(r.p.team).color); }
       const ic = rdEl('div', 'ic');
       const wid = r.s && r.s.weapon ? r.s.weapon.id : null;
       ic.appendChild(rdWeaponIcon(wid));
       c.appendChild(ic);
-      const nk = rdEl('div', 'nk', r.p.nickname + (r.id === S.myId ? ' (나)' : '') + (r.p.online ? '' : ' · 끊김'));
+      const nk = rdEl('div', 'nk');
+      if (team) nk.appendChild(rdEl('span', 'tt', plTeam(r.p.team).short));
+      nk.appendChild(document.createTextNode(r.p.nickname + (r.id === S.myId ? ' (나)' : '') + (r.p.online ? '' : ' · 끊김')));
       if (r.s && r.s.shield) nk.appendChild(rdEl('span', 'shd', ' · 방패'));
       c.appendChild(nk);
       c.appendChild(rdEl('div', 'rk', `#${r.rank}`));
@@ -6265,8 +6601,9 @@ function createRoundUI(deps) {
   function start(ctx) {
     stop();
     S = ctx;
-    started = false; ended = false; lastFinal = false; selUid = null; lastKey = ''; cardsKey = ''; handKey = ''; aim = null;
-    document.body.classList.remove('aiming');
+    S.mode = ctx.round.mode || ctx.room.settings.mode || 'solo';
+    started = false; ended = false; lastFinal = false; selUid = null; lastKey = ''; cardsKey = ''; handKey = ''; giftKey = '';
+    clearAim();
     rd$('hitBig').className = '';
     clickTimes.length = 0;
     rd$('feed').textContent = '';
@@ -6286,15 +6623,15 @@ function createRoundUI(deps) {
     clearInterval(tickTimer); tickTimer = 0;
     clearGachaSounds();
     while (fx.gachaShown()) fx.gachaSkip();
-    document.body.classList.remove('final', 'aiming');
-    aim = null;
+    document.body.classList.remove('final');
+    clearAim();
     rd$('countdown').classList.remove('show');
     S = null;
   }
   // A room event from another player ({from, type, data}).
   function remoteEvent(e) {
     if (!S || e.from === S.myId) return;
-    if (e.type === 'card' || e.type === 'pay' || e.type === 'cardres') { cardEvent(e); return; }
+    if (e.type === 'card' || e.type === 'pay' || e.type === 'cardres' || e.type === 'gift') { cardEvent(e); return; }
     const p = S.room.players.find((x) => x.id === e.from);
     feed(plFeedLine(p ? p.nickname : '누군가', e.type, e.data || {}), false);
   }
@@ -6314,7 +6651,9 @@ function createRoundUI(deps) {
 }
 
 // ---- ui-result.js ----
-// Result screen: ranks, final weapons, highlights, [한 판 더]. Top-level names are rs*/RS_*.
+// Result screen: ranks, final weapons, highlights, [한 판 더]. Team mode: team ranking (each
+// team's best weapon) with every member's contribution (weapon, gold sent, cards played).
+// Top-level names are rs*/RS_*.
 
 
 
@@ -6334,10 +6673,77 @@ function createResultUI(handlers) {
 
   // payload: room 'end' value {roundNo, results}; myId: my player id
   function show(payload, myId) {
-    const results = (payload && Array.isArray(payload.results)) ? payload.results : [];
+    const raw = payload ? payload.results : null;
+    const results = plResultPlayers(raw);
     const list = rs$('resList');
     list.textContent = '';
     const mine = results.find((r) => r.id === myId);
+    list.dataset.mode = raw && raw.mode === 'team' ? 'team' : 'solo';
+    if (raw && raw.mode === 'team') showTeams(raw, mine, myId);
+    else showSolo(results, mine, myId);
+    const hi = rs$('resHigh');
+    hi.textContent = '';
+    for (const h of plHighlights(results)) {
+      const d = rsEl('div', 'hl', h.label);
+      d.appendChild(rsEl('b', null, h.nickname));
+      d.appendChild(rsEl('i', null, h.value));
+      hi.appendChild(d);
+    }
+    rs$('resNote').textContent = !results.length ? '결과를 받지 못했어요'
+      : raw && raw.mode === 'team' ? '팀 순위는 팀에서 가장 센 무기로 정해요 · 동률이면 강화 단계 → 먼저 도달한 순'
+        : '동률이면 강화 단계 → 먼저 도달한 사람 순이에요';
+    lbScreen('result');
+  }
+
+  function weaponLine(r, extra) {
+    const wp = rsEl('div', 'wp');
+    const wb = rsEl('b', null, r.weapon ? `+${r.weapon.lv} ${plWeaponName(r.weapon.id)}` : '맨손');
+    if (r.weapon) wb.style.color = plRarityOf(r.weapon.id).color;
+    wp.appendChild(wb);
+    wp.appendChild(document.createTextNode(extra));
+    return wp;
+  }
+
+  function showTeams(raw, mine, myId) {
+    const list = rs$('resList');
+    const myTeam = mine ? mine.team : null;
+    const mt = raw.teams.find((t) => t.team === myTeam);
+    rs$('resTitle').textContent = !mt ? '결과' : mt.rank === 1 ? `${plTeam(myTeam).name} 우승!` : `${plTeam(myTeam).name} ${mt.rank}위`;
+    for (const t of raw.teams) {
+      const T = plTeam(t.team);
+      const best = raw.players.find((p) => p.id === t.bestId);
+      const row = rsEl('div', 'trow' + (t.rank === 1 ? ' first' : ''));
+      row.style.setProperty('--tc', T.color);
+      row.dataset.team = t.team; row.dataset.rank = t.rank; row.dataset.score = t.score;
+      row.appendChild(rsEl('div', 'rk', `${t.rank}`));
+      const tn = rsEl('div', 'tn', T.name);
+      tn.appendChild(rsEl('small', null, best ? `최강 ${best.nickname} · ${best.weapon ? `+${best.weapon.lv} ${plWeaponName(best.weapon.id)}` : '맨손'}` : ''));
+      row.appendChild(tn);
+      const sc = rsEl('div', 'sc', formatNum(t.score));
+      sc.appendChild(rsEl('small', null, '팀 공격력'));
+      row.appendChild(sc);
+      list.appendChild(row);
+      for (const r of raw.players.filter((p) => p.team === t.team)) {
+        const pr = rsEl('div', 'rrow sm' + (r.id === myId ? ' me' : ''));
+        pr.style.setProperty('--tc', T.color);
+        pr.dataset.nick = r.nickname; pr.dataset.team = r.team; pr.dataset.score = r.score;
+        pr.dataset.gifted = r.gifted || 0; pr.dataset.cards = r.cardsPlayed || 0;
+        pr.appendChild(rsEl('div', 'rk', r.id === t.bestId ? '★' : ''));
+        const ic = rsEl('div', 'ic');
+        ic.appendChild(rdWeaponIcon(r.weapon ? r.weapon.id : null));
+        pr.appendChild(ic);
+        const mid = rsEl('div');
+        mid.appendChild(rsEl('div', 'nk', r.nickname + (r.id === myId ? ' (나)' : '')));
+        mid.appendChild(weaponLine(r, ` · 송금 ${formatNum(r.gifted || 0)}G · 카드 ${r.cardsPlayed || 0}장 · 방해 ${r.attacks || 0}`));
+        pr.appendChild(mid);
+        pr.appendChild(rsEl('div', 'sc', formatNum(r.score)));
+        list.appendChild(pr);
+      }
+    }
+  }
+
+  function showSolo(results, mine, myId) {
+    const list = rs$('resList');
     rs$('resTitle').textContent = !mine ? '결과' : mine.rank === 1 ? '우승!' : `${mine.rank}위`;
     for (const r of results) {
       const row = rsEl('div', 'rrow' + (r.id === myId ? ' me' : '') + (r.rank === 1 ? ' first' : ''));
@@ -6350,28 +6756,13 @@ function createResultUI(handlers) {
       row.appendChild(ic);
       const mid = rsEl('div');
       mid.appendChild(rsEl('div', 'nk', r.nickname + (r.id === myId ? ' (나)' : '')));
-      const wp = rsEl('div', 'wp');
-      const wb = rsEl('b', null, r.weapon ? `+${r.weapon.lv} ${plWeaponName(r.weapon.id)}` : '맨손');
-      if (r.weapon) wb.style.color = plRarityOf(r.weapon.id).color;
-      wp.appendChild(wb);
-      wp.appendChild(document.createTextNode(` · 최고 +${r.bestLv || 0} · 파괴 ${r.destroys || 0} · 뽑기 ${r.pulls || 0}`));
-      mid.appendChild(wp);
+      mid.appendChild(weaponLine(r, ` · 최고 +${r.bestLv || 0} · 파괴 ${r.destroys || 0} · 뽑기 ${r.pulls || 0}`));
       row.appendChild(mid);
       const sc = rsEl('div', 'sc', formatNum(r.score));
       sc.appendChild(rsEl('small', null, '공격력'));
       row.appendChild(sc);
       list.appendChild(row);
     }
-    const hi = rs$('resHigh');
-    hi.textContent = '';
-    for (const h of plHighlights(results)) {
-      const d = rsEl('div', 'hl', h.label);
-      d.appendChild(rsEl('b', null, h.nickname));
-      d.appendChild(rsEl('i', null, h.value));
-      hi.appendChild(d);
-    }
-    rs$('resNote').textContent = results.length ? '동률이면 강화 단계 → 먼저 도달한 사람 순이에요' : '결과를 받지 못했어요';
-    lbScreen('result');
   }
   return { show };
 }
@@ -6453,9 +6844,18 @@ function mnBoot() {
       const r = room.start();
       lobby.setRoomError(r.ok ? '' : r.error);
     },
-    onMinutes: (m) => { if (room) { const r = room.setSettings({ minutes: m }); lobby.setRoomError(r.ok ? '' : r.error); } },
+    onMinutes: (m) => setting({ minutes: m }),
+    onMode: (mode) => setting({ mode }),
+    onTeams: (teams) => setting({ teams }),
+    onTeam: (t) => { if (room) { const r = room.setTeam(t); lobby.setRoomError(r.ok ? '' : r.error); } },
+    onShuffle: () => { if (room) { const r = room.shuffleTeams(); lobby.setRoomError(r.ok ? '' : r.error); } },
     onLeave: () => { leaveRoom(); lobby.showLobby(session.nickname); },
   });
+  function setting(patch) {
+    if (!room) return;
+    const r = room.setSettings(patch);
+    lobby.setRoomError(r.ok ? '' : r.error);
+  }
   const roundUI = createRoundUI({ audio, onQuit: () => { leaveRoom(); lobby.showLobby(session.nickname); } });
   const resultUI = createResultUI({ onAgain: () => { if (room) lobby.showRoom(room); else lobby.showLobby(session.nickname); } });
 
@@ -6550,7 +6950,7 @@ function mnBoot() {
       rng = makeRng(0);
       rng.state = saved.rng; // continue the sequence: a reload must not replay outcomes
     } else {
-      P = newPlayer(plPlayerSeed(round.seed, me.id));
+      P = newPlayer(plPlayerSeed(round.seed, me.id), round.mode || room.settings.mode);
       rng = makeRng(P.seed);
     }
     lbScreen('round');

@@ -1,4 +1,5 @@
-# Browser smoke test for the free-for-all mode (M1).
+# Browser smoke test for the free-for-all mode (M1), interference cards (M2) and team mode (M3:
+# a 4th page joins at the end for a 2v2 round).
 #   npm run build && python3 tests/smoke.py
 # Serves the repo root over a local http server and opens play.html?fake in three pages of ONE
 # browser context (BroadcastChannel only reaches pages of the same profile; every page has its own
@@ -31,7 +32,7 @@ URL = f'http://127.0.0.1:{srv.server_address[1]}/play.html?fake'
 # ---- shared accounts mock (public.account_* RPCs) ----
 SUPA = 'https://ezzrzmfpdhyjqtrdpapo.supabase.co'
 CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'}
-USERS = {'철수': 'pass11', '영희': 'pass22', '민수': 'pass33'}
+USERS = {'철수': 'pass11', '영희': 'pass22', '민수': 'pass33', '지수': 'pass44'}
 tokens = {}
 outside = []
 def rpc_fail(route, err):
@@ -361,6 +362,138 @@ with sync_playwright() as p:
     for pg in pages.values(): wait_screen(pg, 'room')
     check(A.locator('#roomCode').inner_text().strip() == code, '한 판 더 returns to the same room')
     check(A.locator('#roomPlayers .rp').count() == 3, 'everyone is still in the room')
+
+    # ==== team mode (2v2): a 4th player joins, teams are picked, 수호 / gift / attack targets
+    D = ctx.new_page()
+    D.on('pageerror', lambda e: errors.append(f'지수: {e}'))
+    D.on('console', lambda m: errors.append(f'지수 console: {m.text}') if m.type == 'error' else None)
+    pages['지수'] = D
+    login(D, '지수')
+    D.locator('#lbCode').fill(code)
+    D.locator('#lbJoin').click()
+    wait_screen(D, 'room')
+    A.wait_for_function("() => document.querySelectorAll('#roomPlayers .rp').length === 4", timeout=10000)
+    check(Bp.locator('.modeBtn[data-mode="team"]').is_disabled(), 'only the host picks the mode')
+    A.locator('.modeBtn[data-mode="team"]').click()
+    for pg in pages.values():
+        pg.wait_for_function("() => document.querySelectorAll('#roomPlayers .tblk').length === 2", timeout=5000)
+    check(True, '팀전: every page shows 2 team blocks')
+    check(A.locator('.teamsBtn[data-teams="2"]').evaluate("(b) => b.classList.contains('on')"), '2 teams by default')
+    check(A.locator('.teamsBtn[data-teams="3"]').is_disabled(), '3 teams need 6 players (팀당 2명)')
+    team_sizes = lambda pg: pg.evaluate("() => [...document.querySelectorAll('#roomPlayers .tblk')].map((b) => b.querySelectorAll('.rp').length)")
+    check(team_sizes(A) == [2, 2], f'switching to 팀전 balances the teams {team_sizes(A)}')
+    # everyone on red -> start blocked
+    for pg in (A, Bp, C, D):
+        if pg.locator('.tblk[data-team="1"] .joinTeam').count(): pg.locator('.tblk[data-team="1"] .joinTeam').click()
+    A.wait_for_function("() => document.querySelectorAll('.tblk[data-team=\"1\"] .rp').length === 4", timeout=5000)
+    for pg in (Bp, C, D): pg.locator('#readyBtn').click()
+    A.wait_for_function("() => /빈 팀/.test(document.querySelector('#startBtn').textContent)", timeout=5000)
+    check(A.locator('#startBtn').is_disabled(), 'start is blocked while a team is empty')
+    A.locator('#shuffleBtn').click()
+    A.wait_for_function("() => [...document.querySelectorAll('#roomPlayers .tblk')].every((b) => b.querySelectorAll('.rp').length === 2)", timeout=5000)
+    check(True, '자동 섞기 makes 2 + 2')
+    # explicit picks: 철수 + 영희 = 레드(1), 민수 + 지수 = 블루(2)
+    for pg, t in ((A, 1), (Bp, 1), (C, 2), (D, 2)):
+        if pg.locator(f'.tblk[data-team="{t}"] .joinTeam').count(): pg.locator(f'.tblk[data-team="{t}"] .joinTeam').click()
+    same_teams = ("() => { const t = (n) => [...document.querySelectorAll('.tblk[data-team=\"' + n + '\"] .rp')].map((r) => r.dataset.nick).sort().join();"
+                  " return t(1) === ['영희', '철수'].sort().join() && t(2) === ['민수', '지수'].sort().join(); }")
+    for pg in pages.values(): pg.wait_for_function(same_teams, timeout=5000)
+    check(True, 'players pick their own team; every page agrees')
+    A.wait_for_function("() => !document.querySelector('#startBtn').disabled", timeout=5000)
+    check(fits(A)['ok'], f'team room fits 1280x800 {fits(A)}')
+    A.screenshot(path=os.path.join(DIST, 'shot-team-lobby.png'))
+    A.locator('#startBtn').click()
+    for pg in pages.values(): wait_screen(pg, 'round')
+    for pg in pages.values(): pg.wait_for_function('() => window.__battle.started', timeout=6000)
+    check(all(B(pg, 'b.P.cards.mode') == 'team' for pg in pages.values()), 'team round: team deck on every page')
+    pid = {n: B(pg, 'b.room.me.id') for n, pg in pages.items()}
+    for pg in pages.values():
+        pg.locator('#pull1').click(); pg.wait_for_timeout(150); close_gacha(pg)
+    A.wait_for_timeout(600)
+    check(A.locator('#teamBar .tb').count() == 2 and '팀 순위' in A.locator('#myRank').inner_text(), 'team bar + team rank in the top bar')
+    # attack card: only the other team is a target; a forged attack from a teammate is ignored
+    A.evaluate("() => window.__battle.giveCard('curse')")
+    A.locator('#hand .hcard[data-card="curse"]').click()
+    tg = A.evaluate("() => [...document.querySelectorAll('.pcard.tgt')].map((c) => c.dataset.nick).sort()")
+    check(tg == sorted(['민수', '지수']), f'attack card targets only the other team {tg}')
+    A.locator('.pcard[data-nick="영희"]').click()
+    A.wait_for_timeout(400)
+    check(B(Bp, 'b.P.cards.curse') == 0 and A.locator('#hand .hcard[data-card="curse"]').count() == 1, 'clicking a teammate with an attack card does nothing')
+    A.evaluate('(t) => window.__battle.room.sendEvent("card", { cid: "forged.1", card: "curse", target: t })', pid['영희'])
+    A.wait_for_timeout(600)
+    check(B(Bp, 'b.P.cards.curse') == 0, 'an attack card event from a teammate is ignored')
+    if not A.evaluate("() => document.body.classList.contains('aiming')"): A.locator('#hand .hcard[data-card="curse"]').click()
+    A.locator('.pcard[data-nick="민수"]').click()
+    C.wait_for_function('() => window.__battle.P.cards.curse === 1', timeout=5000)
+    check(True, 'the attack card hits the other team')
+    # 수호 on a teammate (applied by the teammate, even with her shield up)
+    Bp.evaluate("() => window.__battle.giveCard('shield')")
+    Bp.locator('#hand .hcard[data-card="shield"]').click()
+    A.evaluate("() => window.__battle.giveCard('guard')")
+    A.locator('#hand .hcard[data-card="guard"]').click()
+    tg = A.evaluate("() => [...document.querySelectorAll('.pcard.tgt')].map((c) => c.dataset.nick)")
+    check(tg == ['영희'], f'수호 targets only my teammate {tg}')
+    check(A.evaluate("() => document.body.classList.contains('friendly')"), 'friendly targeting style')
+    A.screenshot(path=os.path.join(DIST, 'shot-team-aim.png'))
+    A.locator('.pcard[data-nick="영희"]').click()
+    Bp.wait_for_function('() => window.__battle.cardLog.guards === 1 && window.__battle.P.cards.guard === 1', timeout=5000)
+    check('수호' in Bp.locator('#hitBig').inner_text() and '수호' in Bp.locator('#cardFx').inner_text(), '영희 sees 수호 (not blocked by her shield)')
+    Bp.screenshot(path=os.path.join(DIST, 'shot-team-guard.png'))
+    # 수호 saves a destroy: +18 with stacked curses -> enhance until the guard is used up
+    Bp.evaluate("() => { const b = window.__battle, P = b.P; b.addGold(1e12); P.inv.find((i) => i.uid === P.equip).lv = 18; P.cards.curse = 30; }")
+    tries = 0
+    while B(Bp, 'b.P.cards.guard') == 1 and tries < 25:
+        Bp.locator('#enhanceBtn').click(); Bp.wait_for_timeout(60); tries += 1
+    check(B(Bp, 'b.P.cards.guard') == 0 and B(Bp, 'b.P.stats.destroys') == 0, f'수호 used up by a destroy roll without destroying ({tries} tries)')
+    check('수호' in Bp.locator('#feed').inner_text(), '영희 feed says 수호 saved the weapon')
+    Bp.evaluate("() => { window.__battle.P.cards.curse = 0; }")
+    # gift: one teammate online -> sent at once, applied once, 10 s cooldown
+    A.evaluate('() => window.__battle.addGold(100000)')
+    gA0, gB0 = B(A, 'b.P.gold'), B(Bp, 'b.P.gold')
+    check(A.locator('#giftRow').is_visible() and not A.locator('.giftBtn[data-share="0.25"]').is_disabled(), 'gift buttons in team mode')
+    A.locator('.giftBtn[data-share="0.25"]').click()
+    amt = int(gA0 * 0.25)
+    check(B(A, 'b.P.gold') == gA0 - amt, f'the sender pays first ({amt})')
+    Bp.wait_for_function('() => window.__battle.cardLog.giftsGot === 1', timeout=5000)
+    check(B(Bp, 'b.P.gold') - gB0 == amt, f'영희 got {B(Bp, "b.P.gold") - gB0} = {amt}')
+    A.wait_for_timeout(200)
+    check(A.locator('.giftBtn[data-share="0.1"]').is_disabled() and '초' in A.locator('#giftCd').inner_text(), 'gift cooldown shown')
+    C.wait_for_function("() => /철수 → 영희 [0-9,.만]+G 송금/.test(document.querySelector('#feed').textContent)", timeout=5000)
+    check(True, 'the other team sees the gift in the feed')
+    # replay the same gift under a new room event id -> still once
+    A.evaluate('([t, amt, seed]) => window.__battle.room.sendEvent("gift", { gid: (seed >>> 0).toString(36) + ".g0", to: t, amount: amt })',
+               [pid['영희'], amt, B(A, 'b.P.seed')])
+    A.wait_for_timeout(700)
+    check(B(Bp, 'b.cardLog.giftsGot') == 1 and B(Bp, 'b.P.gold') - gB0 == amt, 'a repeated gift is added once')
+    check(fits(A)['ok'], f'team round fits 1280x800 {fits(A)}')
+    bad = overlaps(A, ['#topbar', '#viewBox', '#cards', '#handBox', '#feedBox', '#pEnh', '#pGacha', '#pInv'])
+    check(not bad, f'team round panels do not overlap {bad}')
+    A.screenshot(path=os.path.join(DIST, 'shot-team-round.png'))
+    A.set_viewport_size({'width': 1920, 'height': 1080})
+    A.wait_for_timeout(300)
+    check(fits(A)['ok'], f'team round fits 1920x1080 {fits(A)}')
+    A.set_viewport_size({'width': 1280, 'height': 800})
+    # end: identical team results on all 4 pages
+    A.evaluate('() => window.__battle.skip(window.__battle.round.endAt - window.__battle.hostNow() + 50)')
+    for pg in pages.values(): wait_screen(pg, 'result', 15000)
+    sig = ("() => [...document.querySelectorAll('#resList .trow, #resList .rrow')].map((r) => r.className.split(' ')[0] + ':' + (r.dataset.team || '')"
+           " + ':' + (r.dataset.nick || '') + ':' + (r.dataset.rank || '') + ':' + r.dataset.score + ':' + (r.dataset.gifted || ''))")
+    rows = [pg.evaluate(sig) for pg in pages.values()]
+    check(len(rows[0]) == 6 and all(r == rows[0] for r in rows), f'team results match on all 4 pages {rows[0]}')
+    res = B(A, 'b.results.results')
+    check(bool(res) and res.get('mode') == 'team' and len(res['teams']) == 2, 'results are a team ranking')
+    t_scores = {t['team']: t['score'] for t in res['teams']}
+    for t in (1, 2):
+        best = max(p['score'] for p in res['players'] if p['team'] == t)
+        check(t_scores[t] == best, f'team {t} score = its best weapon ({t_scores[t]})')
+    chul = [p for p in res['players'] if p['nickname'] == '철수'][0]
+    check(chul['gifted'] == amt and chul['cardsPlayed'] >= 2, f"철수 contribution: gifted {chul['gifted']}, cards {chul['cardsPlayed']}")
+    check('송금' in A.locator('#resList').inner_text() and '레드팀' in A.locator('#resList').inner_text(), 'result shows team names and contribution')
+    check(fits(A)['ok'], f'team result fits 1280x800 {fits(A)}')
+    A.screenshot(path=os.path.join(DIST, 'shot-team-result.png'))
+    A.set_viewport_size({'width': 1920, 'height': 1080})
+    check(fits(A)['ok'], f'team result fits 1920x1080 {fits(A)}')
+    A.set_viewport_size({'width': 1280, 'height': 800})
 
     check(not outside, f'no request left the machine {outside[:3]}')
     errs = [e for e in errors if 'favicon' not in e]

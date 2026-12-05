@@ -89,6 +89,14 @@ h1.logo small { display: block; font: 700 10px var(--mono); letter-spacing: .32e
 .rp .tag.wait { color: var(--dim); background: #2c232f; }
 .rp.me { box-shadow: inset 0 0 0 2px var(--ember); }
 .rp.off { opacity: .45; }
+#roomPlayers.teams { grid-template-columns: repeat(var(--cols, 2), 1fr); align-items: start; }
+.tblk { display: flex; flex-direction: column; gap: 4px; padding: 6px; background: #0e0a10; clip-path: var(--notch); box-shadow: inset 0 0 0 2px var(--tc), inset 0 4px 0 var(--tc); min-width: 0; }
+.tblk .th { display: flex; align-items: center; gap: 6px; padding: 2px 2px 0; font-weight: 900; color: var(--tc); font-size: 14px; text-shadow: 1px 1px 0 #000; }
+.tblk .th .n { font: 700 11px var(--mono); color: var(--dim); text-shadow: none; }
+.tblk .th .btn { margin-left: auto; padding: 3px 8px; font-size: 11px; }
+.tblk .rp { padding: 6px 8px; }
+.tblk .none { font-size: 12px; color: var(--faint); padding: 6px 4px; text-align: center; }
+#teamRow[hidden] { display: none; }
 .rpEmpty { display: flex; align-items: center; justify-content: center; padding: 8px 10px; color: var(--faint); font-size: 12px; box-shadow: inset 0 0 0 2px #241c26; clip-path: var(--notch); }
 .setRow { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); }
 .setRow .lbl { width: 64px; }
@@ -159,6 +167,24 @@ body.final #timer { color: var(--bad); animation: blink .5s steps(2) infinite; }
 body.aiming .pcard.tgt { cursor: crosshair; box-shadow: inset 0 0 0 2px #ff5a4a; animation: blink .6s steps(2) infinite; }
 body.aiming .pcard:not(.tgt) { opacity: .35; }
 .pcard .shd { color: #7cf08a; font-weight: 900; }
+.pcard.tm { box-shadow: inset 5px 0 0 var(--tc), inset 0 0 0 2px #2a2029; padding-left: 12px; }
+.pcard.tm.me { box-shadow: inset 5px 0 0 var(--tc), inset 0 0 0 2px var(--ember); }
+.pcard .tt { font-weight: 900; color: var(--tc); margin-right: 4px; }
+body.aiming.friendly .pcard.tgt { box-shadow: inset 5px 0 0 var(--tc), inset 0 0 0 2px #6ab8ff; }
+.hcard.ally { box-shadow: inset 0 0 0 2px var(--cc, #3a2e3a), inset 0 4px 0 #4a8aff, inset 0 -4px 0 rgba(0,0,0,.35); padding-top: 7px; }
+.hcard.ally.aim { box-shadow: inset 0 0 0 3px #fff, inset 0 4px 0 #4a8aff; }
+#teamBar { display: flex; gap: 4px; }
+#teamBar:empty { display: none; }
+.tb { flex: 1; min-width: 0; padding: 3px 6px; background: #0e0a10; box-shadow: inset 0 3px 0 var(--tc), inset 0 0 0 1px #2a2029; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb b { color: var(--tc); font-weight: 900; }
+.tb i { font: 800 12px var(--mono); font-style: normal; color: var(--text); }
+.tb.mine { box-shadow: inset 0 3px 0 var(--tc), inset 0 0 0 1px var(--ember); }
+#giftRow { display: flex; align-items: center; gap: 4px; margin-top: 5px; font-size: 11px; color: var(--dim); }
+#giftRow[hidden] { display: none; }
+#giftRow .lbl { font-weight: 800; color: #ffd23a; margin-right: 2px; }
+#giftRow .btn { padding: 3px 8px; font-size: 11px; }
+#giftRow .btn.aim { color: #2a1206; background: #ffd23a; }
+#giftCd { margin-left: auto; font: 700 11px var(--mono); }
 #hitBig { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); display: none; flex-direction: column; align-items: center; gap: 4px;
   padding: 14px 28px 16px; background: rgba(10,6,12,.86); box-shadow: 0 0 0 3px #000, 0 0 0 6px var(--hc, #e8423a); line-height: 1.15; pointer-events: none; text-align: center; z-index: 5; min-width: 46%; }
 #hitBig.show { display: flex; animation: hitIn .45s steps(4); }
@@ -218,6 +244,21 @@ body.final #finalFrame { display: block; }
 .rrow .wp { font-size: 12px; color: var(--dim); }
 .rrow .sc { font: 800 16px var(--mono); color: var(--text); text-align: right; }
 .rrow .sc small { display: block; font: 600 11px var(--ui); color: var(--dim); }
+.trow { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 10px; padding: 5px 10px; margin-top: 4px; background: #120d14; clip-path: var(--notch);
+  box-shadow: inset 0 0 0 2px var(--tc), inset 6px 0 0 var(--tc); }
+.trow.first { background: linear-gradient(90deg, #3a2a08, #120d14); }
+.trow .rk { font: 900 22px var(--mono); color: var(--gold); text-align: center; }
+.trow .tn { font-weight: 900; font-size: 17px; color: var(--tc); text-shadow: 1px 1px 0 #000; }
+.trow .tn small { font: 700 12px var(--ui); color: var(--dim); margin-left: 8px; text-shadow: none; }
+.trow .sc { font: 800 16px var(--mono); text-align: right; }
+.trow .sc small { display: block; font: 600 11px var(--ui); color: var(--dim); }
+.rrow.sm { grid-template-columns: 44px 30px 1fr auto; padding: 3px 10px; margin-left: 18px; box-shadow: inset 3px 0 0 var(--tc), inset 0 0 0 2px #2a2029; }
+.rrow.sm.me { box-shadow: inset 3px 0 0 var(--tc), inset 0 0 0 2px var(--ember); }
+.rrow.sm .rk { font-size: 13px; color: var(--dim); }
+.rrow.sm .ic img { max-width: 28px; max-height: 28px; }
+.rrow.sm .nk { font-size: 13px; }
+.rrow.sm .wp { font-size: 11px; }
+.rrow.sm .sc { font-size: 13px; }
 #resHigh { display: flex; gap: 6px; }
 .hl { flex: 1; padding: 6px 8px; background: #120d14; text-align: center; font-size: 12px; color: var(--dim); clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; }
 .hl b { display: block; font-size: 14px; color: var(--text); }
@@ -243,7 +284,11 @@ body.final #finalFrame { display: block; }
     <div class="codeRow"><span class="lbl">방 코드</span><span id="roomCode"></span><button class="btn ghost" id="copyCode" type="button">코드 복사</button></div>
     <div class="cardTitle">참가자 <span class="r" id="roomCount"></span></div>
     <ul id="roomPlayers"></ul>
-    <div class="setRow"><span class="lbl">모드</span><span class="val">개인전</span></div>
+    <div class="setRow"><span class="lbl">모드</span>
+      <button class="btn ghost modeBtn" data-mode="solo" type="button">개인전</button><button class="btn ghost modeBtn" data-mode="team" type="button">팀전</button></div>
+    <div class="setRow" id="teamRow"><span class="lbl">팀 수</span>
+      <button class="btn ghost teamsBtn" data-teams="2" type="button">2팀</button><button class="btn ghost teamsBtn" data-teams="3" type="button">3팀</button><button class="btn ghost teamsBtn" data-teams="4" type="button">4팀</button>
+      <button class="btn ghost" id="shuffleBtn" type="button">자동 섞기</button><span id="teamNote" class="c-dim"></span></div>
     <div class="setRow"><span class="lbl">라운드</span>
       <button class="btn ghost minBtn" data-min="3" type="button">3분</button><button class="btn ghost minBtn" data-min="5" type="button">5분</button><button class="btn ghost minBtn" data-min="7" type="button">7분</button>
       <span id="roomHostNote" class="c-dim"></span></div>
@@ -299,8 +344,9 @@ body.final #finalFrame { display: block; }
       </div>
     </div>
     <aside id="rside">
-      <div class="panel" id="cards"><div class="cardTitle">실시간 순위 <span class="r">공격력 기준</span></div></div>
-      <div class="panel" id="handBox"><div class="cardTitle">카드 <span class="r" id="handNext"></span></div><div id="hand"></div><div id="cardFx"></div></div>
+      <div class="panel" id="cards"><div class="cardTitle"><span id="cardsTitle">실시간 순위</span> <span class="r" id="cardsSub">공격력 기준</span></div><div id="teamBar"></div></div>
+      <div class="panel" id="handBox"><div class="cardTitle">카드 <span class="r" id="handNext"></span></div><div id="hand"></div><div id="cardFx"></div>
+        <div id="giftRow" hidden><span class="lbl">팀원에게 송금</span><button class="btn ghost giftBtn" data-share="0.1" type="button">10%</button><button class="btn ghost giftBtn" data-share="0.25" type="button">25%</button><button class="btn ghost giftBtn" data-share="0.5" type="button">50%</button><span id="giftCd"></span></div></div>
       <div class="panel" id="feedBox"><div class="cardTitle">알림</div><div id="feed"></div></div>
     </aside>
   </div>

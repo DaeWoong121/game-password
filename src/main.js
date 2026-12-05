@@ -74,9 +74,18 @@ function mnBoot() {
       const r = room.start();
       lobby.setRoomError(r.ok ? '' : r.error);
     },
-    onMinutes: (m) => { if (room) { const r = room.setSettings({ minutes: m }); lobby.setRoomError(r.ok ? '' : r.error); } },
+    onMinutes: (m) => setting({ minutes: m }),
+    onMode: (mode) => setting({ mode }),
+    onTeams: (teams) => setting({ teams }),
+    onTeam: (t) => { if (room) { const r = room.setTeam(t); lobby.setRoomError(r.ok ? '' : r.error); } },
+    onShuffle: () => { if (room) { const r = room.shuffleTeams(); lobby.setRoomError(r.ok ? '' : r.error); } },
     onLeave: () => { leaveRoom(); lobby.showLobby(session.nickname); },
   });
+  function setting(patch) {
+    if (!room) return;
+    const r = room.setSettings(patch);
+    lobby.setRoomError(r.ok ? '' : r.error);
+  }
   const roundUI = createRoundUI({ audio, onQuit: () => { leaveRoom(); lobby.showLobby(session.nickname); } });
   const resultUI = createResultUI({ onAgain: () => { if (room) lobby.showRoom(room); else lobby.showLobby(session.nickname); } });
 
@@ -171,7 +180,7 @@ function mnBoot() {
       rng = makeRng(0);
       rng.state = saved.rng; // continue the sequence: a reload must not replay outcomes
     } else {
-      P = newPlayer(plPlayerSeed(round.seed, me.id));
+      P = newPlayer(plPlayerSeed(round.seed, me.id), round.mode || room.settings.mode);
       rng = makeRng(P.seed);
     }
     lbScreen('round');

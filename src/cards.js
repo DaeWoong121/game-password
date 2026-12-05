@@ -17,9 +17,15 @@ export const CD_THEFT = 0.15;
 export const CD_BLESS_CAP_LV = 20; // from +20 a blessing only adds CD_BLESS_ADD
 export const CD_BLESS_ADD = 0.30;
 const CD_SEEN_MAX = 200;
+// Team mode gold gift (spec §5.3: a basic feature, not a card): a share of my current gold to a
+// teammate, at most once per CD_GIFT_COOLDOWN_MS of round time. The sender pays first; the
+// receiver adds it once (dedupe by the gift id in P.cards.seen).
+export const CD_GIFT_COOLDOWN_MS = 10000;
+export const CD_GIFT_SHARES = [0.1, 0.25, 0.5];
 
-// kind: 'attack' (played on someone else, the target applies it) or 'self' (applied at once).
-// modes: which room modes deal it (Task 7 adds the team-only 수호 with modes ['team']).
+// kind: 'attack' (played on someone else, the target applies it; a shield blocks it),
+// 'ally' (played on a teammate, who applies it; never blocked) or 'self' (applied at once).
+// modes: which room modes deal it.
 // weight: share of the deck. short: hand-card text, desc: tooltip, hit: what the target is told.
 export const CARDS = {
   curse: { id: 'curse', name: '저주', kind: 'attack', weight: 20, modes: ['solo', 'team'], color: '#c08aff',
@@ -34,6 +40,8 @@ export const CARDS = {
     short: '30초 공격 카드 무효', desc: '30초간 내가 받는 공격 카드 무효' },
   bless: { id: 'bless', name: '축복', kind: 'self', weight: 16, modes: ['solo', 'team'], color: '#fff2a0',
     short: '다음 강화 확정 성공', desc: '내 다음 강화 확정 성공 (+20부터는 성공률 +30%p)' },
+  guard: { id: 'guard', name: '수호', kind: 'ally', weight: 16, modes: ['team'], color: '#8ab8ff',
+    short: '팀원 다음 파괴 막기', desc: '팀원의 다음 파괴를 막아요 (무기·단계 유지)', hit: '다음 강화 파괴를 막아줘요' },
 };
 
 /** Card ids dealt in a room mode. @returns {string[]} */
@@ -45,10 +53,13 @@ export function cdCardsFor(mode = 'solo') {
 export function cdState(P) {
   if (!P.cards) P.cards = cdNew();
   if (P.stats && P.stats.attacks == null) P.stats.attacks = 0;
-  return P.cards;
+  const c = P.cards;
+  if (!Number.isFinite(c.giftAt)) { c.giftAt = -1e15; c.gifts = c.gifts || 0; c.gifted = c.gifted || 0; c.guard = c.guard || 0; }
+  return c;
 }
 export function cdNew(mode = 'solo') {
-  return { mode, hand: [], dealt: 0, played: 0, seen: [], curse: 0, hammer: 0, bless: 0, shieldUntil: 0, confuseUntil: 0 };
+  return { mode, hand: [], dealt: 0, played: 0, seen: [], curse: 0, hammer: 0, bless: 0, guard: 0, shieldUntil: 0, confuseUntil: 0,
+    giftAt: -1e15, gifts: 0, gifted: 0 };
 }
 
 // k-th card of the deck of a player seed (P.seed = room seed + player id): a hash, no rng state,
@@ -92,11 +103,13 @@ export function cdClickMult(P) { return cdConfused(P) ? CD_CONFUSE_MULT : 1; }
  *   becomes destroy, i.e. destroy x2 (at least +10%p); otherwise it waits for such an attempt.
  * - 축복 (only on an attempt that is not already sure): below +20 a sure success (beats curse
  *   and hammer); from +20 success +30%p, taken from drop first, then destroy.
- * @returns {{odds:{success,down,destroy}, use:{curse,hammer,bless}}} use = what the attempt uses up */
+ * - 수호 (only on an attempt that can still destroy): a destroy roll keeps the weapon and its level.
+ *   use.guard marks that the attempt is covered; enhance uses it up only when it saves a destroy.
+ * @returns {{odds:{success,down,destroy}, use:{curse,hammer,bless,guard}}} use = what the attempt uses up */
 export function cdOdds(P, o, lv = 0) {
   const c = cdState(P);
   let { success, down, destroy } = o;
-  const use = { curse: false, hammer: false, bless: false };
+  const use = { curse: false, hammer: false, bless: false, guard: false };
   if (c.curse > 0) {
     const add = Math.min(CD_CURSE_ADD, 1 - destroy);
     const fromDown = Math.min(down, add);
@@ -118,14 +131,16 @@ export function cdOdds(P, o, lv = 0) {
       if (over > 0) destroy -= over;
     }
   }
-  return { odds: { success, down: Math.max(0, down), destroy: Math.max(0, destroy) }, use };
+  down = Math.max(0, down); destroy = Math.max(0, destroy);
+  if (c.guard > 0 && destroy > 0) use.guard = true;
+  return { odds: { success, down, destroy }, use };
 }
 export function cdConsume(P, use) {
   const c = cdState(P);
-  for (const k of ['curse', 'hammer', 'bless']) if (use[k] && c[k] > 0) c[k]--;
+  for (const k of ['curse', 'hammer', 'bless', 'guard']) if (use[k] && c[k] > 0) c[k]--;
 }
 
-/** Play hand card `index`. Attack cards need a target id (another player); self cards apply now.
+/** Play hand card `index`. Attack / ally cards need a target id (another player); self cards apply now.
  * @returns {{ok:true, card, event:{type:'card', data:{cid, card, target}}} | {ok:false, reason:'card'|'target'}}
  * Send event with room.sendEvent(event.type, event.data). */
 export function playCard(P, index, targetId) {
@@ -133,13 +148,14 @@ export function playCard(P, index, targetId) {
   const h = c.hand[index];
   if (!h || !CARDS[h.card]) return { ok: false, reason: 'card' };
   const def = CARDS[h.card];
-  if (def.kind === 'attack' && (targetId == null || targetId === '')) return { ok: false, reason: 'target' };
+  const aimed = def.kind === 'attack' || def.kind === 'ally';
+  if (aimed && (targetId == null || targetId === '')) return { ok: false, reason: 'target' };
   c.hand.splice(index, 1);
   const cid = `${(P.seed >>> 0).toString(36)}.${c.played++}`;
   if (def.kind === 'attack') P.stats.attacks++;
   else if (h.card === 'shield') c.shieldUntil = Math.max(c.shieldUntil, P.time) + CD_SHIELD_MS;
   else if (h.card === 'bless') c.bless++;
-  return { ok: true, card: h.card, event: { type: 'card', data: { cid, card: h.card, target: def.kind === 'attack' ? targetId : null } } };
+  return { ok: true, card: h.card, event: { type: 'card', data: { cid, card: h.card, target: aimed ? targetId : null } } };
 }
 
 function cdRemember(c, key) {
@@ -150,17 +166,20 @@ function cdRemember(c, key) {
 }
 
 /** Apply a received room event {id, from, type:'card', data:{cid, card, target}} to my P.
+ * sameTeam(fromId) (team mode): an attack card from my own team is ignored (it cannot be aimed so).
  * @returns {{status:'applied'|'blocked'|'dup'|'ignored', card?, amount?, reply:{type,data}|null, payEvent?}}
  * reply (send it with room.sendEvent): 'pay' {ref, to, by, card, amount} for a theft,
  * 'cardres' {ref, to, by, card, blocked:true} when my shield blocked it. */
-export function applyCard(P, ev, myId) {
+export function applyCard(P, ev, myId, sameTeam = null) {
   const d = (ev && ev.data) || {};
   const def = CARDS[d.card];
-  if (!def || def.kind !== 'attack') return { status: 'ignored', reply: null };
+  if (!def || (def.kind !== 'attack' && def.kind !== 'ally')) return { status: 'ignored', reply: null };
   if (myId != null && d.target !== myId) return { status: 'ignored', reply: null };
+  if (def.kind === 'attack' && sameTeam && sameTeam(ev.from)) return { status: 'ignored', reply: null };
   const c = cdState(P);
   const key = String(d.cid || ev.id);
   if (!cdRemember(c, key)) return { status: 'dup', card: d.card, reply: null };
+  if (d.card === 'guard') { c.guard++; return { status: 'applied', card: d.card, reply: null }; } // ally: never blocked
   const base = { ref: key, to: ev.from, by: myId ?? d.target, card: d.card };
   if (cdShielded(P)) return { status: 'blocked', card: d.card, reply: { type: 'cardres', data: { ...base, blocked: true } } };
   if (d.card === 'curse') c.curse++;
@@ -184,4 +203,38 @@ export function applyPay(P, ev, myId) {
   if (!cdRemember(cdState(P), 'pay:' + String(d.ref || ev.id))) return { status: 'dup' };
   P.gold += amount;
   return { status: 'applied', amount };
+}
+
+/** ms of round time until the next gift is allowed (0 = now). */
+export function cdGiftReadyIn(P) {
+  const c = cdState(P);
+  return Math.max(0, c.giftAt + CD_GIFT_COOLDOWN_MS - P.time);
+}
+/** Team mode: send floor(share x my gold) to teammate toId (share one of CD_GIFT_SHARES). The gold
+ * leaves my P now. @returns {{ok:true, amount, event:{type:'gift', data:{gid, to, amount}}} |
+ * {ok:false, reason:'mode'|'target'|'share'|'cooldown'|'gold'}} Send with room.sendEvent. */
+export function sendGift(P, toId, share) {
+  const c = cdState(P);
+  if (c.mode !== 'team') return { ok: false, reason: 'mode' };
+  if (toId == null || toId === '') return { ok: false, reason: 'target' };
+  if (!CD_GIFT_SHARES.includes(share)) return { ok: false, reason: 'share' };
+  if (cdGiftReadyIn(P) > 0) return { ok: false, reason: 'cooldown' };
+  const amount = Math.floor(P.gold * share);
+  if (!(amount >= 1)) return { ok: false, reason: 'gold' };
+  P.gold -= amount;
+  c.giftAt = P.time;
+  const gid = `${(P.seed >>> 0).toString(36)}.g${c.gifts++}`;
+  c.gifted += amount;
+  return { ok: true, amount, event: { type: 'gift', data: { gid, to: toId, amount } } };
+}
+/** Receiver side of a gift event {id, from, data:{gid, to, amount}}: added once.
+ * @returns {{status:'applied'|'dup'|'ignored', amount?}} */
+export function applyGift(P, ev, myId) {
+  const d = (ev && ev.data) || {};
+  if (myId != null && d.to !== myId) return { status: 'ignored' };
+  const amount = Number(d.amount);
+  if (!(amount >= 1) || !Number.isFinite(amount)) return { status: 'ignored' };
+  if (!cdRemember(cdState(P), 'gift:' + String(d.gid || ev.id))) return { status: 'dup' };
+  P.gold += Math.floor(amount);
+  return { status: 'applied', amount: Math.floor(amount) };
 }

@@ -38,6 +38,7 @@ export const NET_MSG = {
   NOT_READY: '모두 준비해야 시작할 수 있어요',
   BAD_SETTINGS: '설정 값이 올바르지 않아요',
   NOT_TEAM: '팀전에서만 할 수 있어요',
+  TEAM_EMPTY: '모든 팀에 1명 이상 있어야 시작할 수 있어요',
   REPLACED: '다른 곳에서 같은 닉네임으로 들어왔어요',
   REMOVED: '방에서 나가졌어요',
 };
@@ -243,7 +244,7 @@ function netRoom(transport, nickname, opts) {
     if (st.round && hostNow() >= st.round.endAt + T.endGrace) {
       const all = { ...snaps };
       let results = null;
-      try { results = opts.computeResults ? opts.computeResults(netClone(all), view()) : null; } catch (e) {
+      try { results = opts.computeResults ? opts.computeResults(netClone(all), view(), { ...st.settings }) : null; } catch (e) {
         if (typeof console !== 'undefined') console.error(e);
       }
       const next = netClone(st);
@@ -326,7 +327,7 @@ function netRoom(transport, nickname, opts) {
     if (!pl) return;
     if (kind === 'ready') pl.ready = !!value;
     else if (kind === 'team') {
-      if (next.settings.mode !== 'team' || !Number.isInteger(value) || value < 1 || value > next.settings.teams) return;
+      if (next.round || next.settings.mode !== 'team' || !Number.isInteger(value) || value < 1 || value > next.settings.teams) return;
       pl.team = value;
     } else return;
     commit(next);
@@ -499,6 +500,7 @@ function netRoom(transport, nickname, opts) {
     setReady(v) { return selfChange('ready', !!v); },
     setTeam(team) {
       if (st.settings.mode !== 'team') return netFail(NET_MSG.NOT_TEAM);
+      if (st.round) return netFail(NET_MSG.IN_ROUND);
       if (!Number.isInteger(team) || team < 1 || team > st.settings.teams) return netFail(NET_MSG.BAD_SETTINGS);
       return selfChange('team', team);
     },
@@ -519,10 +521,13 @@ function netRoom(transport, nickname, opts) {
       const online = st.players.filter((p) => isLive(p.connId));
       if (online.length < NET_MIN_PLAYERS) return netFail(NET_MSG.NEED_PLAYERS);
       if (online.some((p) => p.connId !== connId && !p.ready)) return netFail(NET_MSG.NOT_READY);
+      if (st.settings.mode === 'team') {
+        for (let t = 1; t <= st.settings.teams; t++) if (!online.some((p) => p.team === t)) return netFail(NET_MSG.TEAM_EMPTY);
+      }
       const next = netClone(st);
       next.players = next.players.filter((p) => isLive(p.connId)); // offline lobby members are dropped
       const startAt = Math.round(hostNow()) + NET_COUNTDOWN_MS;
-      next.round = { seed: Math.floor(random() * 2 ** 31), startAt, endAt: startAt + next.settings.minutes * 60000 };
+      next.round = { seed: Math.floor(random() * 2 ** 31), startAt, endAt: startAt + next.settings.minutes * 60000, mode: next.settings.mode };
       next.roundNo = st.roundNo + 1;
       next.results = null;
       commit(next);
@@ -557,7 +562,7 @@ function netRoom(transport, nickname, opts) {
 }
 
 // Create a new room (random free code) and become its host.
-// opts: { now, tabId, random, computeResults(snapshots, players), code, ...timeouts }
+// opts: { now, tabId, random, computeResults(snapshots, players, settings), code, ...timeouts }
 export async function createRoom(transport, nickname, opts = {}) {
   const room = netRoom(transport, netNick(nickname), opts);
   try { await room.create(); } catch (e) { room.shutdown(); throw e; }

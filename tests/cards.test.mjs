@@ -23,12 +23,13 @@ function deliver(play, from = 'p1', id = 'c1#1') { return { id, from, type: play
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 
 test('card list: spec §5.3 six cards, attack / defense kinds, solo deck excludes team-only cards', () => {
-  assert.deepEqual(Object.keys(CARDS).sort(), ['bless', 'confuse', 'curse', 'hammer', 'shield', 'thief']);
+  assert.deepEqual(Object.keys(CARDS).sort(), ['bless', 'confuse', 'curse', 'guard', 'hammer', 'shield', 'thief']);
   assert.deepEqual(['curse', 'thief', 'confuse', 'hammer'].map((c) => CARDS[c].kind), ['attack', 'attack', 'attack', 'attack']);
   assert.deepEqual(['shield', 'bless'].map((c) => CARDS[c].kind), ['self', 'self']);
   assert.deepEqual(['저주', '도둑', '혼란', '망치 고장', '방패', '축복'], ['curse', 'thief', 'confuse', 'hammer', 'shield', 'bless'].map((c) => CARDS[c].name));
-  assert.deepEqual(cdCardsFor('solo').sort(), Object.keys(CARDS).sort());
-  for (const c of Object.values(CARDS)) assert.ok(c.modes.includes('solo') && c.modes.includes('team'));
+  assert.deepEqual(cdCardsFor('solo').sort(), Object.keys(CARDS).filter((c) => c !== 'guard').sort());
+  for (const c of Object.values(CARDS)) if (c.id !== 'guard') assert.ok(c.modes.includes('solo') && c.modes.includes('team'));
+  assert.deepEqual(CARDS.guard.modes, ['team']); // 수호: team only (tests/team.test.mjs)
 });
 
 test('deck is deterministic per player seed and differs between players', () => {

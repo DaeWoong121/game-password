@@ -4,12 +4,13 @@
 import { RARITIES, RARITY_RANK, TRAIT_LABELS, BARE_ATK, INV_MAX, MAX_LV, enhanceCost, autoCost, autoRate, sellPrice, weaponById } from './balance.js';
 import { equippedItem, spawnMonster, itemPower } from './logic.js';
 import { ticketCost } from './gacha.js';
-import { clickPlayer, enhance, pull, buyTickets, sell, equip, buyAuto, weaponScore, rankPlayers, battleOdds } from './battle.js';
-import { CARDS, CD_HAND_MAX, playCard, applyCard, applyPay, cdNextDealIn, cdState } from './cards.js';
+import { clickPlayer, enhance, pull, buyTickets, sell, equip, buyAuto, weaponScore, rankPlayers, rankTeams, battleOdds } from './battle.js';
+import { CARDS, CD_HAND_MAX, playCard, applyCard, applyPay, cdNextDealIn, cdState, sendGift, applyGift, cdGiftReadyIn } from './cards.js';
 import { formatNum } from './format.js';
 import { SPRITES } from './sprites.js';
 import { createRenderer, gachaTimeline, MONSTER_POS, VIEW_W, VIEW_H } from './render.js';
-import { plAdvance, plSnapshot, plShareable, plFeedLine, plCardLine, plClickGate, PL_CLICK_MAX, plClock, plWeaponName, plRarityOf } from './play.js';
+import { plAdvance, plSnapshot, plShareable, plFeedLine, plCardLine, plClickGate, PL_CLICK_MAX, plClock, plWeaponName, plRarityOf,
+  plTeam, plCanTarget, plTargetIds } from './play.js';
 
 const rd$ = (id) => document.getElementById(id);
 const RD_FEED_MAX = 40;
@@ -70,8 +71,9 @@ export function createRoundUI(deps) {
   let S = null; // { room, round, P, rng, myId, nick }
   let raf = 0, tickTimer = 0, snapForced = 0, started = false, ended = false, lastUi = 0, selUid = null, lastFinal = false;
   let attackClicks = 0, clickHintAt = -Infinity;
-  let aim = null; // hand index of the attack card waiting for a target
-  const cardLog = { played: 0, received: 0, blocked: 0, paid: 0, sentReplies: 0 }; // test hook
+  let aim = null; // hand index of the attack / ally card waiting for a target
+  let giftAim = null; // gift share waiting for a teammate (team mode, 2+ teammates online)
+  const cardLog = { played: 0, received: 0, blocked: 0, paid: 0, sentReplies: 0, guards: 0, giftsSent: 0, giftsGot: 0, giftGold: 0 }; // test hook
   let hitTimer = 0;
   const clickTimes = [];
   const gachaTimers = [];
@@ -178,6 +180,11 @@ export function createRoundUI(deps) {
     } else if (r.result === 'down') {
       fx.down(r.lv); audio.sfx('down');
       note('enhMsg', `강화 실패… +${oldLv} → +${r.lv}`, 'c-down');
+    } else if (r.result === 'guard') {
+      audio.sfx('equip');
+      note('enhMsg', `수호가 파괴를 막았어요! +${oldLv} 유지`, 'c-cyan', 4000);
+      bigHit('수호!', `+${oldLv} ${w.name} 파괴를 막았어요`, '', CARDS.guard.color, true);
+      feed({ text: `수호 발동: +${oldLv} ${w.name} 파괴를 막음`, color: CARDS.guard.color }, true);
     } else {
       const ev = r.events[0];
       fx.shatter(w.spriteId); audio.sfx('destroy');
@@ -289,7 +296,8 @@ export function createRoundUI(deps) {
     } else sub.appendChild(rdEl('span', null, '뽑기로 무기를 얻으세요'));
     const o = it && it.lv < MAX_LV ? battleOdds(P) : { success: 0, down: 0, destroy: 0 };
     rd$('barS').style.width = rdPct(o.success); rd$('barD').style.width = rdPct(o.down); rd$('barX').style.width = rdPct(o.destroy);
-    rd$('oS').textContent = rdPct(o.success); rd$('oD').textContent = rdPct(o.down); rd$('oX').textContent = rdPct(o.destroy);
+    rd$('oS').textContent = rdPct(o.success); rd$('oD').textContent = rdPct(o.down);
+    rd$('oX').textContent = rdPct(o.destroy) + (cdState(P).guard > 0 && o.destroy > 0 ? ' 수호' : '');
     const cost = it && it.lv < MAX_LV ? enhanceCost(it.lv) : 0;
     rd$('enhCost').textContent = it ? (it.lv >= MAX_LV ? '최대' : `${formatNum(cost)}G`) : '-';
     rd$('enhanceBtn').disabled = !act || !it || it.lv >= MAX_LV || P.gold < cost;
@@ -349,19 +357,32 @@ export function createRoundUI(deps) {
     const p = S ? S.room.players.find((x) => x.id === id) : null;
     return p ? p.nickname : '누군가';
   };
-  function setAim(i) {
-    aim = i;
-    document.body.classList.toggle('aiming', aim != null);
+  const teamOf = (id) => { const p = S ? S.room.players.find((x) => x.id === id) : null; return p ? p.team : null; };
+  const mode = () => (S ? S.mode : 'solo');
+  // What I am aiming: 'attack' | 'ally' (a hand card) | 'gift' | null.
+  function aimKind() {
+    if (aim != null) { const h = S && cdState(S.P).hand[aim]; return h ? CARDS[h.card].kind : null; }
+    return giftAim != null ? 'gift' : null;
+  }
+  function setAim(i, share = null) {
+    aim = i; giftAim = share;
+    const k = aimKind();
+    document.body.classList.toggle('aiming', k != null);
+    document.body.classList.toggle('friendly', k === 'ally' || k === 'gift');
     handKey = '';
     refresh(true);
   }
+  const clearAim = () => { aim = null; giftAim = null; document.body.classList.remove('aiming', 'friendly'); };
   let handKey = '';
   function renderHand() {
     const P = S.P, c = cdState(P), act = canAct();
-    if (aim != null && (!act || !c.hand[aim] || CARDS[c.hand[aim].card].kind !== 'attack')) { aim = null; document.body.classList.remove('aiming'); }
-    rd$('handNext').textContent = aim != null ? '대상을 고르세요 · Esc 취소'
+    if (aim != null && (!act || !c.hand[aim] || CARDS[c.hand[aim].card].kind === 'self')) clearAim();
+    if (giftAim != null && (!act || cdGiftReadyIn(P) > 0)) clearAim();
+    const ak = aimKind();
+    rd$('handNext').textContent = ak === 'gift' ? '보낼 팀원을 고르세요 · Esc 취소' : ak === 'ally' ? '팀원을 고르세요 · Esc 취소' : ak ? '대상을 고르세요 · Esc 취소'
       : !started || ended ? '' : `다음 카드 ${Math.ceil(Math.max(0, cdNextDealIn(P)) / 1000)}초`;
-    rd$('handNext').style.color = aim != null ? '#ff8a7a' : '';
+    rd$('handNext').style.color = ak === 'attack' ? '#ff8a7a' : ak ? '#8ab8ff' : '';
+    renderGift();
     const key = c.hand.map((h) => h.card).join(',') + '|' + aim + '|' + act;
     if (key !== handKey) {
       handKey = key;
@@ -371,10 +392,10 @@ export function createRoundUI(deps) {
         const h = c.hand[i];
         if (!h) { const e = rdEl('div', 'hcard empty'); e.appendChild(rdEl('span', null, '빈 칸')); box.appendChild(e); continue; }
         const d = CARDS[h.card];
-        const b = rdEl('button', 'hcard ' + (d.kind === 'attack' ? 'atk' : 'def') + (aim === i ? ' aim' : ''));
+        const b = rdEl('button', 'hcard ' + (d.kind === 'attack' ? 'atk' : d.kind === 'ally' ? 'ally' : 'def') + (aim === i ? ' aim' : ''));
         b.type = 'button'; b.dataset.i = i; b.dataset.card = h.card; b.disabled = !act;
         b.style.setProperty('--cc', d.color);
-        b.title = `${d.kind === 'attack' ? '공격 카드 — 대상을 골라요' : '방어 카드 — 바로 사용'}: ${d.desc}`;
+        b.title = `${d.kind === 'attack' ? '공격 카드 — 대상을 골라요' : d.kind === 'ally' ? '팀 카드 — 팀원을 골라요' : '방어 카드 — 바로 사용'}: ${d.desc}`;
         b.appendChild(rdEl('b', null, d.name));
         b.appendChild(rdEl('span', null, d.short));
         box.appendChild(b);
@@ -387,6 +408,7 @@ export function createRoundUI(deps) {
     if (c.bless) fx.push(['축복' + (c.bless > 1 ? ' ×' + c.bless : ''), CARDS.bless.color]);
     if (c.curse) fx.push(['저주' + (c.curse > 1 ? ' ×' + c.curse : ''), CARDS.curse.color]);
     if (c.hammer) fx.push(['망치 고장' + (c.hammer > 1 ? ' ×' + c.hammer : ''), CARDS.hammer.color]);
+    if (c.guard) fx.push(['수호' + (c.guard > 1 ? ' ×' + c.guard : ''), CARDS.guard.color]);
     if (c.confuseUntil > P.time) fx.push(['혼란 ' + left(c.confuseUntil) + '초', CARDS.confuse.color]);
     const fk = fx.map((x) => x[0]).join(',');
     const fb = rd$('cardFx');
@@ -401,28 +423,80 @@ export function createRoundUI(deps) {
     const b = e.target.closest('.hcard');
     if (!b || b.disabled || !b.dataset.card || !canAct()) return;
     const i = Number(b.dataset.i);
-    if (CARDS[b.dataset.card].kind === 'attack') { setAim(aim === i ? null : i); return; }
+    if (CARDS[b.dataset.card].kind !== 'self') { setAim(aim === i ? null : i); return; }
     doCard(i, null);
   });
   rd$('cards').addEventListener('click', (e) => {
-    if (aim == null) return;
+    const k = aimKind();
+    if (!k) return;
     const c = e.target.closest('.pcard.tgt');
     if (!c) return;
-    doCard(aim, c.dataset.id);
+    if (k === 'gift') doGift(giftAim, c.dataset.id);
+    else doCard(aim, c.dataset.id);
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && aim != null) setAim(null); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && aimKind()) setAim(null); });
+  // can I aim `kind` at player id? (online, team rules: attacks only on the other teams)
+  function canTarget(id, kind) {
+    const ps = S.room.players;
+    return plCanTarget(ps.find((p) => p.id === S.myId), ps.find((p) => p.id === id), mode(), kind);
+  }
   function doCard(i, target) {
     if (!canAct()) return;
+    const h = cdState(S.P).hand[i];
+    const kind = h && CARDS[h.card] ? CARDS[h.card].kind : null;
+    if (kind && kind !== 'self' && !canTarget(target, kind)) { clearAim(); refresh(true); return; }
     const r = playCard(S.P, i, target);
-    aim = null; document.body.classList.remove('aiming');
+    clearAim();
     if (!r.ok) return;
     cardLog.played++;
     S.room.sendEvent(r.event.type, r.event.data);
     feed(plCardLine('card', r.event.data, S.myId, nickOf), true);
     const d = CARDS[r.card];
     audio.sfx(d.kind === 'attack' ? 'buy' : 'equip');
+    if (d.kind === 'ally') bigHit(d.name + '!', `${nickOf(target)}의 다음 파괴를 막아줘요`, '', d.color, true);
     if (d.kind === 'self') bigHit(d.name + '!', r.card === 'shield' ? '30초간 공격 카드 무효' : d.desc.replace(/^내 /, ''), '', d.color, true);
     acted();
+  }
+  // ---- team gold gift (10 s cooldown): one online teammate -> sent at once, more -> pick one
+  rd$('giftRow').addEventListener('click', (e) => {
+    const b = e.target.closest('.giftBtn');
+    if (!b || b.disabled || !canAct()) return;
+    const share = Number(b.dataset.share);
+    const mates = plTargetIds(S.room.players, S.myId, mode(), 'gift');
+    if (mates.length === 1) { doGift(share, mates[0]); return; }
+    setAim(null, giftAim === share ? null : share);
+  });
+  function doGift(share, to) {
+    if (!canAct() || !canTarget(to, 'gift')) { clearAim(); refresh(true); return; }
+    const r = sendGift(S.P, to, share);
+    clearAim();
+    if (!r.ok) {
+      if (r.reason === 'gold') note('enhMsg', '보낼 골드가 없어요', 'c-bad');
+      refresh(true);
+      return;
+    }
+    cardLog.giftsSent++;
+    S.room.sendEvent(r.event.type, r.event.data);
+    feed({ text: `${nickOf(to)}에게 ${formatNum(r.amount)}G 송금`, color: '#ffd23a' }, true);
+    audio.sfx('sell');
+    acted();
+  }
+  let giftKey = '';
+  function renderGift() {
+    const row = rd$('giftRow');
+    const on = mode() === 'team';
+    row.hidden = !on;
+    if (!on) return;
+    const wait = cdGiftReadyIn(S.P);
+    const mates = plTargetIds(S.room.players, S.myId, mode(), 'gift').length;
+    const key = [canAct(), wait > 0, mates, giftAim, S.P.gold > 0].join('|');
+    rd$('giftCd').textContent = wait > 0 ? `${Math.ceil(wait / 1000)}초 후` : mates ? '' : '팀원 없음';
+    if (key === giftKey) return;
+    giftKey = key;
+    for (const b of row.querySelectorAll('.giftBtn')) {
+      b.disabled = !canAct() || wait > 0 || !mates || !(S.P.gold > 0);
+      b.classList.toggle('aim', giftAim === Number(b.dataset.share));
+    }
   }
   function bigHit(title, sub, top, color, mini) {
     const el = rd$('hitBig');
@@ -440,8 +514,17 @@ export function createRoundUI(deps) {
     const d = e.data || {};
     if (e.type === 'card') {
       if (d.target !== S.myId) { feed(plCardLine('card', d, e.from, nickOf), false); return; }
-      const r = applyCard(S.P, e, S.myId);
+      const r = applyCard(S.P, e, S.myId, (from) => mode() === 'team' && teamOf(from) === teamOf(S.myId));
       if (r.status === 'dup' || r.status === 'ignored') return;
+      if (d.card === 'guard') {
+        cardLog.guards++;
+        const from = nickOf(e.from);
+        bigHit('수호!', '다음 강화가 파괴되면 막아줘요', `${from}의 도움`, CARDS.guard.color, true);
+        feed({ text: `${from} → 나 수호! 다음 파괴를 막아줘요`, color: CARDS.guard.color }, true);
+        audio.sfx('equip');
+        acted();
+        return;
+      }
       if (r.reply) { S.room.sendEvent(r.reply.type, r.reply.data); cardLog.sentReplies++; }
       const c = CARDS[d.card], from = nickOf(e.from);
       if (r.status === 'blocked') {
@@ -460,7 +543,15 @@ export function createRoundUI(deps) {
       return;
     }
     if (d.to === S.myId) {
-      if (e.type === 'pay') {
+      if (e.type === 'gift') {
+        const r = applyGift(S.P, e, S.myId);
+        if (r.status !== 'applied') return;
+        cardLog.giftsGot++; cardLog.giftGold += r.amount;
+        bigHit(`+${formatNum(r.amount)}G`, `${nickOf(e.from)}의 송금`, '팀원 지원', '#ffd23a', true);
+        feed({ text: `${nickOf(e.from)} → 나 ${formatNum(r.amount)}G 송금`, color: '#ffd23a' }, true);
+        audio.sfx('sell');
+        acted();
+      } else if (e.type === 'pay') {
         const r = applyPay(S.P, e, S.myId);
         if (r.status !== 'applied') return;
         cardLog.paid++;
@@ -489,24 +580,62 @@ export function createRoundUI(deps) {
     const byId = new Map(list.map((x) => [x.id, x]));
     return ranked.map((r) => ({ ...byId.get(r.id), rank: r.rank }));
   }
+  // team mode: live team ranking by each team's best weapon (battle.rankTeams)
+  function liveTeams(rows) {
+    const nos = [...new Set(rows.map((r) => r.p.team))].filter((t) => t != null).sort((a, b) => a - b);
+    const key = (r) => (r.s ? { id: r.id, ...r.s } : { id: r.id, score: BARE_ATK, weapon: null, lvReachedAt: 1e15 });
+    return rankTeams(nos.map((t) => ({ id: t, players: rows.filter((r) => r.p.team === t).map(key) })));
+  }
   function renderCards() {
-    const rows = liveRanking();
+    let rows = liveRanking();
+    const team = mode() === 'team';
     const mine = rows.find((r) => r.id === S.myId);
-    rd$('myRank').querySelector('b').textContent = mine ? `${mine.rank}/${rows.length}` : '-';
-    const key = JSON.stringify(rows.map((r) => [r.id, r.rank, r.p.online, r.p.nickname, r.s && r.s.weapon, r.s && r.s.score, r.s && Math.round(Math.log10(1 + r.s.gold) * 10), r.s && r.s.stage, r.s && r.s.shield]));
+    const teams = team ? liveTeams(rows) : [];
+    const myTeam = mine ? mine.p.team : null;
+    if (team) {
+      const tr = teams.find((t) => t.id === myTeam);
+      rd$('myRank').firstChild.textContent = '팀 순위 ';
+      rd$('myRank').querySelector('b').textContent = tr ? `${tr.rank}/${teams.length}` : '-';
+      const order = new Map(teams.map((t, i) => [t.id, i]));
+      rows = [...rows].sort((a, b) => (order.get(a.p.team) ?? 9) - (order.get(b.p.team) ?? 9) || a.rank - b.rank);
+    } else {
+      rd$('myRank').firstChild.textContent = '내 순위 ';
+      rd$('myRank').querySelector('b').textContent = mine ? `${mine.rank}/${rows.length}` : '-';
+    }
+    const ak = aimKind();
+    const key = JSON.stringify([ak, teams.map((t) => [t.id, t.rank, t.best && t.best.score]), rows.map((r) => [r.id, r.rank, r.p.online, r.p.team, r.p.nickname, r.s && r.s.weapon, r.s && r.s.score, r.s && Math.round(Math.log10(1 + r.s.gold) * 10), r.s && r.s.stage, r.s && r.s.shield])]);
     if (key === cardsKey) return;
     cardsKey = key;
+    rd$('cardsTitle').textContent = team ? '팀 순위' : '실시간 순위';
+    rd$('cardsSub').textContent = team ? '팀 최강 무기 기준' : '공격력 기준';
+    const bar = rd$('teamBar');
+    bar.textContent = '';
+    for (const t of teams) {
+      const T = plTeam(t.id);
+      const d = rdEl('div', 'tb' + (t.id === myTeam ? ' mine' : ''));
+      d.style.setProperty('--tc', T.color);
+      d.dataset.team = t.id;
+      d.appendChild(document.createTextNode(`${t.rank}위 `));
+      d.appendChild(rdEl('b', null, T.short));
+      d.appendChild(document.createTextNode(' '));
+      d.appendChild(rdEl('i', null, t.best ? formatNum(t.best.score) : '-'));
+      bar.appendChild(d);
+    }
     const box = rd$('cards');
     for (const c of [...box.querySelectorAll('.pcard')]) c.remove();
     for (const r of rows) {
-      const c = rdEl('div', 'pcard' + (r.id === S.myId ? ' me' : (r.p.online ? ' tgt' : '')) + (r.p.online ? '' : ' off'));
+      const tgt = r.id !== S.myId && r.p.online && canTarget(r.id, ak || 'attack');
+      const c = rdEl('div', 'pcard' + (r.id === S.myId ? ' me' : '') + (tgt ? ' tgt' : '') + (r.p.online ? '' : ' off') + (team ? ' tm' : ''));
       c.dataset.nick = r.p.nickname;
       c.dataset.id = r.id;
+      if (team) { c.dataset.team = r.p.team; c.style.setProperty('--tc', plTeam(r.p.team).color); }
       const ic = rdEl('div', 'ic');
       const wid = r.s && r.s.weapon ? r.s.weapon.id : null;
       ic.appendChild(rdWeaponIcon(wid));
       c.appendChild(ic);
-      const nk = rdEl('div', 'nk', r.p.nickname + (r.id === S.myId ? ' (나)' : '') + (r.p.online ? '' : ' · 끊김'));
+      const nk = rdEl('div', 'nk');
+      if (team) nk.appendChild(rdEl('span', 'tt', plTeam(r.p.team).short));
+      nk.appendChild(document.createTextNode(r.p.nickname + (r.id === S.myId ? ' (나)' : '') + (r.p.online ? '' : ' · 끊김')));
       if (r.s && r.s.shield) nk.appendChild(rdEl('span', 'shd', ' · 방패'));
       c.appendChild(nk);
       c.appendChild(rdEl('div', 'rk', `#${r.rank}`));
@@ -586,8 +715,9 @@ export function createRoundUI(deps) {
   function start(ctx) {
     stop();
     S = ctx;
-    started = false; ended = false; lastFinal = false; selUid = null; lastKey = ''; cardsKey = ''; handKey = ''; aim = null;
-    document.body.classList.remove('aiming');
+    S.mode = ctx.round.mode || ctx.room.settings.mode || 'solo';
+    started = false; ended = false; lastFinal = false; selUid = null; lastKey = ''; cardsKey = ''; handKey = ''; giftKey = '';
+    clearAim();
     rd$('hitBig').className = '';
     clickTimes.length = 0;
     rd$('feed').textContent = '';
@@ -607,15 +737,15 @@ export function createRoundUI(deps) {
     clearInterval(tickTimer); tickTimer = 0;
     clearGachaSounds();
     while (fx.gachaShown()) fx.gachaSkip();
-    document.body.classList.remove('final', 'aiming');
-    aim = null;
+    document.body.classList.remove('final');
+    clearAim();
     rd$('countdown').classList.remove('show');
     S = null;
   }
   // A room event from another player ({from, type, data}).
   function remoteEvent(e) {
     if (!S || e.from === S.myId) return;
-    if (e.type === 'card' || e.type === 'pay' || e.type === 'cardres') { cardEvent(e); return; }
+    if (e.type === 'card' || e.type === 'pay' || e.type === 'cardres' || e.type === 'gift') { cardEvent(e); return; }
     const p = S.room.players.find((x) => x.id === e.from);
     feed(plFeedLine(p ? p.nickname : '누군가', e.type, e.data || {}), false);
   }

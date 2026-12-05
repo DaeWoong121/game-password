@@ -10,14 +10,15 @@ import { equippedItem, itemPower, traitOf, strongestItem, effectiveOdds, hitDama
 import { rollWeapons, ticketCost } from './gacha.js';
 import { cdNew, cdState, cdDeal, cdOdds, cdConsume, cdClickMult } from './cards.js';
 
-/** @returns {object} P: a fresh player (same for everyone: START_GOLD, bare hands, 1 ticket). */
-export function newPlayer(seed) {
+/** @returns {object} P: a fresh player (same for everyone: START_GOLD, bare hands, 1 ticket).
+ * mode: the room mode ('solo' | 'team'), picks the card deck. */
+export function newPlayer(seed, mode = 'solo') {
   return {
     seed: seed >>> 0, time: 0,
     gold: START_GOLD, tickets: 1, pity: 0, ticketsBought: 0,
     inv: [], equip: null, nextUid: 1, bareAt: 0,
     autoLv: 0, autoAcc: 0, stage: 1, maxStage: 1, kills: 0, monster: null,
-    bestLv: 0, cards: cdNew(),
+    bestLv: 0, cards: cdNew(mode),
     stats: { kills: 0, enhances: 0, destroys: 0, pulls: 0, bestRarity: -1, attacks: 0 },
   };
 }
@@ -61,10 +62,11 @@ export function battleOdds(P) {
   return cdOdds(P, effectiveOdds(P), it ? it.lv : 0).odds;
 }
 
-/** Enhance the equipped weapon (uses up pending curse / hammer / blessing, see cdOdds).
- * @returns {{ok:boolean, result:'success'|'down'|'destroy'|'max'|'nogold'|'noweapon', lv:number, events:object[]}}
+/** Enhance the equipped weapon (uses up pending curse / hammer / blessing, see cdOdds; a pending
+ * 수호 turns a destroy roll into 'guard': weapon and level kept, the guard used up).
+ * @returns {{ok:boolean, result:'success'|'down'|'destroy'|'guard'|'max'|'nogold'|'noweapon', lv:number, events:object[]}}
  * events: {type:'enhance', result:'success'|'down', id, from, lv} or
- *         {type:'destroy', id, lv, refund, equipped:{id,lv}|null}. */
+ *         {type:'destroy', id, lv, refund, equipped:{id,lv}|null} or {type:'guard', id, lv}. */
 export function enhance(P, rng, now = P.time) {
   const item = equippedItem(P);
   if (!item) return { ok: false, result: 'noweapon', lv: 0, events: [] };
@@ -74,7 +76,7 @@ export function enhance(P, rng, now = P.time) {
   P.gold -= cost;
   P.stats.enhances++;
   const { odds: { success, destroy }, use } = cdOdds(P, effectiveOdds(P), item.lv);
-  cdConsume(P, use);
+  cdConsume(P, { ...use, guard: false });
   const r = rng(), from = item.lv;
   if (r < success || r < 1 - destroy) {
     const result = r < success ? 'success' : 'down';
@@ -82,6 +84,10 @@ export function enhance(P, rng, now = P.time) {
     item.at = now;
     if (item.lv > P.bestLv) P.bestLv = item.lv;
     return { ok: true, result, lv: item.lv, events: [{ type: 'enhance', result, id: item.id, from, lv: item.lv }] };
+  }
+  if (use.guard) {
+    cdConsume(P, { guard: true });
+    return { ok: true, result: 'guard', lv: item.lv, events: [{ type: 'guard', id: item.id, lv: item.lv }] };
   }
   const refund = Math.round(enhanceSpent(item.lv) * traitOf(P, 'shard') * DESTROY_REFUND_PER_SHARD);
   P.gold += refund;
