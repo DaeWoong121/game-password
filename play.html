@@ -1366,6 +1366,7 @@ function netRoom(transport, nickname, opts) {
   let closed = false;
   let tickTimer = null;
   let lastSnapAt = -Infinity;
+  let snapTrail = null; // pending trailing snapshot send (timer)
   let evSeq = 0;
   let startedRound = 0; // last roundNo we emitted 'start' for
   let endedRound = 0; // last roundNo we emitted 'end' for
@@ -1396,6 +1397,13 @@ function netRoom(transport, nickname, opts) {
   };
   const send = (type, payload) => { if (!closed) transport.send(type, { ...payload, from: connId }); };
   const hostNow = () => now() + offset;
+  // Send my newest stored snapshot now (cancels a pending trailing send).
+  function sendOwnSnap() {
+    if (snapTrail) { clearTimeout(snapTrail); timers.delete(snapTrail); snapTrail = null; }
+    if (myId == null || closed || !snaps[myId]) return;
+    lastSnapAt = now();
+    send('snap', { pid: myId, data: snaps[myId] });
+  }
   const sorted = () => [...st.players].sort((a, b) => a.order - b.order);
   const isLive = (c) => c === connId || live.has(c) || Date.now() - (heard.get(c) ?? -Infinity) < T.heard;
   const hostPlayer = () => sorted().find((p) => isLive(p.connId)) || null;
@@ -1464,6 +1472,7 @@ function netRoom(transport, nickname, opts) {
     }
     if (st.round && st.roundNo > startedRound) {
       startedRound = st.roundNo;
+      if (snapTrail) { clearTimeout(snapTrail); timers.delete(snapTrail); snapTrail = null; }
       snaps = {};
       lastSnapAt = -Infinity;
       emit('start', { ...st.round });
@@ -1781,13 +1790,20 @@ function netRoom(transport, nickname, opts) {
       commit(next);
       return { ok: true, round: { ...next.round } };
     },
-    sendSnapshot(s) {
+    // At most one send per NET_SNAPSHOT_MS. A throttled call is not lost: a trailing send of the
+    // newest snapshot goes out when the window ends. force=true sends now (after an action, or
+    // when the page is being hidden and timers may stall).
+    sendSnapshot(s, force = false) {
       if (myId == null || closed) return false;
       snaps[myId] = netClone(s);
       const t = now();
-      if (t - lastSnapAt < NET_SNAPSHOT_MS) return false;
-      lastSnapAt = t;
-      send('snap', { pid: myId, data: s });
+      if (!force && t - lastSnapAt < NET_SNAPSHOT_MS) {
+        if (!snapTrail) {
+          snapTrail = later(() => { snapTrail = null; sendOwnSnap(); }, Math.max(0, NET_SNAPSHOT_MS - (t - lastSnapAt)));
+        }
+        return false;
+      }
+      sendOwnSnap();
       return true;
     },
     sendEvent(type, data) {
@@ -5431,6 +5447,7 @@ const rd$ = (id) => document.getElementById(id);
 const RD_FEED_MAX = 40;
 const RD_FINAL_MS = 30000;
 const RD_UI_MS = 150; // DOM refresh period
+const RD_TICK_MS = 250; // game logic + snapshot period (a timer: keeps running in background tabs, ~1/s)
 
 // Weapon sprite as a 1x PNG data URL (crisp with image-rendering: pixelated).
 const RD_ICONS = new Map();
@@ -5477,7 +5494,7 @@ function createRoundUI(deps) {
   const renderer = createRenderer(canvas);
   const fx = renderer.fx;
   let S = null; // { room, round, P, rng, myId, nick }
-  let raf = 0, started = false, ended = false, lastUi = 0, selUid = null, lastFinal = false;
+  let raf = 0, tickTimer = 0, snapForced = 0, started = false, ended = false, lastUi = 0, selUid = null, lastFinal = false;
   let attackClicks = 0, clickHintAt = -Infinity;
   const clickTimes = [];
   const gachaTimers = [];
@@ -5593,7 +5610,7 @@ function createRoundUI(deps) {
       if (ev.refund > 0) feed({ text: `파괴 환급 +${formatNum(ev.refund)}G (${w.name} 특성)`, color: '#c08aff' }, true);
       if (selUid != null && !P.inv.some((x) => x.uid === selUid)) selUid = null;
     }
-    refresh(true);
+    acted();
   });
 
   function clearGachaSounds() { for (const t of gachaTimers.splice(0)) clearTimeout(t); }
@@ -5625,7 +5642,7 @@ function createRoundUI(deps) {
     rd$('gachaMsg').style.color = R.color;
     share('pull', { id: best.id, n: r.items.length });
     if (r.sold.length) share('autosell', { items: r.sold });
-    refresh(true);
+    acted();
   }
   rd$('pull1').addEventListener('click', () => doPull(1));
   rd$('pull10').addEventListener('click', () => doPull(10));
@@ -5635,13 +5652,13 @@ function createRoundUI(deps) {
     if (!buyTickets(S.P, n)) { note('gachaMsg', '골드가 부족해요', 'c-bad'); return; }
     audio.sfx('ticket');
     note('gachaMsg', `뽑기권 ${n}장 구매! (−${formatNum(cost)}G)`, 'c-gold');
-    refresh(true);
+    acted();
   }
   rd$('buy1').addEventListener('click', () => doBuy(1));
   rd$('buy10').addEventListener('click', () => doBuy(10));
   rd$('autoBtn').addEventListener('click', () => {
     if (!canAct()) return;
-    if (buyAuto(S.P)) { audio.sfx('buy'); note('gachaMsg', `자동 공격 Lv ${S.P.autoLv}!`, 'c-cyan'); refresh(true); }
+    if (buyAuto(S.P)) { audio.sfx('buy'); note('gachaMsg', `자동 공격 Lv ${S.P.autoLv}!`, 'c-cyan'); acted(); }
     else note('gachaMsg', '골드가 부족해요', 'c-bad');
   });
   rd$('inv').addEventListener('click', (e) => {
@@ -5652,7 +5669,7 @@ function createRoundUI(deps) {
   });
   rd$('equipBtn').addEventListener('click', () => {
     if (!canAct() || selUid == null || gachaBusy()) return;
-    if (equip(S.P, selUid)) { audio.sfx('equip'); refresh(true); }
+    if (equip(S.P, selUid)) { audio.sfx('equip'); acted(); }
   });
   rd$('sellBtn').addEventListener('click', () => {
     if (!canAct() || selUid == null || gachaBusy()) return;
@@ -5661,7 +5678,7 @@ function createRoundUI(deps) {
     if (r.ok) {
       audio.sfx('sell');
       note('enhMsg', `${plWeaponName(it.id)} +${it.lv} 판매 · +${formatNum(r.gold)}G`, 'c-gold');
-      selUid = null; refresh(true);
+      selUid = null; acted();
     }
   });
   rd$('soundBtn').addEventListener('click', () => {
@@ -5755,7 +5772,7 @@ function createRoundUI(deps) {
     snaps[S.myId] = plSnapshot(S.P);
     const players = S.room.players;
     const list = players.map((p) => ({ id: p.id, p, s: snaps[p.id] || null }));
-    const ranked = rankPlayers(list.map((x) => (x.s ? { id: x.id, ...x.s } : { id: x.id, score: 0, weapon: null, lvReachedAt: 1e15 })));
+    const ranked = rankPlayers(list.map((x) => (x.s ? { id: x.id, ...x.s } : { id: x.id, score: BARE_ATK, weapon: null, lvReachedAt: 1e15 } /* bare-handed, as the host judges it */)));
     const byId = new Map(list.map((x) => [x.id, x]));
     return ranked.map((r) => ({ ...byId.get(r.id), rank: r.rank }));
   }
@@ -5791,22 +5808,16 @@ function createRoundUI(deps) {
     }
   }
 
-  // ---- frame loop: round time from the host clock, auto attacks, snapshot, draw
-  function frame(t) {
-    raf = requestAnimationFrame(frame);
+  // ---- game logic: round time from the host clock, auto attacks, end. Runs from a timer
+  // (rAF stops in hidden tabs) and from every frame (smooth fx while visible).
+  function step() {
     if (!S) return;
     const { room, round, P } = S;
     const hn = room.hostNow();
-    const dur = round.endAt - round.startAt;
-    if (hn < round.startAt) {
-      const left = Math.ceil((round.startAt - hn) / 1000);
-      rd$('countdown').classList.add('show');
-      rd$('countdown').querySelector('b').textContent = String(Math.max(1, left));
-    } else {
+    if (hn >= round.startAt) {
       if (!started) { started = true; rd$('countdown').classList.remove('show'); audio.sfx('stage'); refresh(true); }
-      const el = Math.min(hn - round.startAt, dur);
-      const evs = plAdvance(P, S.rng, el);
-      if (evs.length) visual(evs.filter((e) => e.type !== 'hit' || Math.random() < 0.5), 'auto');
+      const evs = plAdvance(P, S.rng, Math.min(hn - round.startAt, round.endAt - round.startAt));
+      if (evs.length && raf) visual(evs.filter((e) => e.type !== 'hit' || Math.random() < 0.5), 'auto');
       if (hn >= round.endAt && !ended) {
         ended = true;
         skipGacha(); skipGacha();
@@ -5816,11 +5827,35 @@ function createRoundUI(deps) {
       }
     }
     if (!P.monster) spawnMonster(P);
-    room.sendSnapshot(plSnapshot(P));
     const left = Math.max(0, round.endAt - Math.max(hn, round.startAt));
-    rd$('timer').textContent = plClock(hn < round.startAt ? dur : left);
+    rd$('timer').textContent = plClock(hn < round.startAt ? round.endAt - round.startAt : left);
     const fin = started && !ended && left <= RD_FINAL_MS;
     if (fin !== lastFinal) { lastFinal = fin; document.body.classList.toggle('final', fin); }
+  }
+  // Snapshot to the room (net throttles to 2/s and trails the newest one); force = send now.
+  function pushSnap(force) {
+    if (!S) return;
+    if (force) snapForced++;
+    S.room.sendSnapshot(plSnapshot(S.P), !!force);
+  }
+  function tick() { step(); pushSnap(false); }
+  // After an action: redraw the panels and send the new state at once.
+  function acted() { refresh(true); pushSnap(true); }
+  document.addEventListener('visibilitychange', () => { if (S && document.visibilityState === 'hidden') { step(); pushSnap(true); } });
+  addEventListener('pagehide', () => { if (S) { step(); pushSnap(true); } });
+
+  // ---- frame loop: countdown, timer, panels, draw
+  function frame(t) {
+    raf = requestAnimationFrame(frame);
+    if (!S) return;
+    step();
+    const { room, round, P } = S;
+    const hn = room.hostNow();
+    if (hn < round.startAt) {
+      const left = Math.ceil((round.startAt - hn) / 1000);
+      rd$('countdown').classList.add('show');
+      rd$('countdown').querySelector('b').textContent = String(Math.max(1, left));
+    }
     if (t - lastUi > RD_UI_MS) { lastUi = t; refresh(false); }
     renderer.draw(P, t / 1000);
   }
@@ -5838,11 +5873,14 @@ function createRoundUI(deps) {
     layout();
     if (ctx.resumed) feed({ text: '다시 접속했어요 — 이어서 진행해요', color: '#6ad8ff' }, true);
     refresh(true);
+    tickTimer = setInterval(tick, RD_TICK_MS);
+    tick();
     raf = requestAnimationFrame(frame);
   }
   function stop() {
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
+    clearInterval(tickTimer); tickTimer = 0;
     clearGachaSounds();
     while (fx.gachaShown()) fx.gachaSkip();
     document.body.classList.remove('final');
@@ -5863,6 +5901,7 @@ function createRoundUI(deps) {
     get started() { return started; },
     get ended() { return ended; },
     get attackClicks() { return attackClicks; },
+    get snapForced() { return snapForced; },
     gachaShown: () => fx.gachaShown(),
     refresh,
   };
@@ -6135,6 +6174,7 @@ function mnBoot() {
       get round() { return room ? room.round : null; },
       get started() { return roundUI.started; },
       get attackClicks() { return roundUI.attackClicks; },
+      get snapForced() { return roundUI.snapForced; },
       get results() { return lastResults; },
       hostNow: () => (room ? room.hostNow() : Date.now()),
       rngState: () => (roundUI.rng ? roundUI.rng.state : null),

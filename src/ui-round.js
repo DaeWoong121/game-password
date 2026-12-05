@@ -1,7 +1,7 @@
 // Round screen: canvas (forge + hunting ground), enhance / gacha / 보관함 panels, top bar
 // (timer, my rank, gold), live opponent cards and the notification feed.
 // Top-level names are rd*/RD_* (bundling rule R3).
-import { RARITIES, RARITY_RANK, TRAIT_LABELS, INV_MAX, MAX_LV, enhanceCost, autoCost, autoRate, sellPrice, weaponById } from './balance.js';
+import { RARITIES, RARITY_RANK, TRAIT_LABELS, BARE_ATK, INV_MAX, MAX_LV, enhanceCost, autoCost, autoRate, sellPrice, weaponById } from './balance.js';
 import { equippedItem, effectiveOdds, spawnMonster, itemPower } from './logic.js';
 import { ticketCost } from './gacha.js';
 import { clickPlayer, enhance, pull, buyTickets, sell, equip, buyAuto, weaponScore, rankPlayers } from './battle.js';
@@ -14,6 +14,7 @@ const rd$ = (id) => document.getElementById(id);
 const RD_FEED_MAX = 40;
 const RD_FINAL_MS = 30000;
 const RD_UI_MS = 150; // DOM refresh period
+const RD_TICK_MS = 250; // game logic + snapshot period (a timer: keeps running in background tabs, ~1/s)
 
 // Weapon sprite as a 1x PNG data URL (crisp with image-rendering: pixelated).
 const RD_ICONS = new Map();
@@ -60,7 +61,7 @@ export function createRoundUI(deps) {
   const renderer = createRenderer(canvas);
   const fx = renderer.fx;
   let S = null; // { room, round, P, rng, myId, nick }
-  let raf = 0, started = false, ended = false, lastUi = 0, selUid = null, lastFinal = false;
+  let raf = 0, tickTimer = 0, snapForced = 0, started = false, ended = false, lastUi = 0, selUid = null, lastFinal = false;
   let attackClicks = 0, clickHintAt = -Infinity;
   const clickTimes = [];
   const gachaTimers = [];
@@ -176,7 +177,7 @@ export function createRoundUI(deps) {
       if (ev.refund > 0) feed({ text: `파괴 환급 +${formatNum(ev.refund)}G (${w.name} 특성)`, color: '#c08aff' }, true);
       if (selUid != null && !P.inv.some((x) => x.uid === selUid)) selUid = null;
     }
-    refresh(true);
+    acted();
   });
 
   function clearGachaSounds() { for (const t of gachaTimers.splice(0)) clearTimeout(t); }
@@ -208,7 +209,7 @@ export function createRoundUI(deps) {
     rd$('gachaMsg').style.color = R.color;
     share('pull', { id: best.id, n: r.items.length });
     if (r.sold.length) share('autosell', { items: r.sold });
-    refresh(true);
+    acted();
   }
   rd$('pull1').addEventListener('click', () => doPull(1));
   rd$('pull10').addEventListener('click', () => doPull(10));
@@ -218,13 +219,13 @@ export function createRoundUI(deps) {
     if (!buyTickets(S.P, n)) { note('gachaMsg', '골드가 부족해요', 'c-bad'); return; }
     audio.sfx('ticket');
     note('gachaMsg', `뽑기권 ${n}장 구매! (−${formatNum(cost)}G)`, 'c-gold');
-    refresh(true);
+    acted();
   }
   rd$('buy1').addEventListener('click', () => doBuy(1));
   rd$('buy10').addEventListener('click', () => doBuy(10));
   rd$('autoBtn').addEventListener('click', () => {
     if (!canAct()) return;
-    if (buyAuto(S.P)) { audio.sfx('buy'); note('gachaMsg', `자동 공격 Lv ${S.P.autoLv}!`, 'c-cyan'); refresh(true); }
+    if (buyAuto(S.P)) { audio.sfx('buy'); note('gachaMsg', `자동 공격 Lv ${S.P.autoLv}!`, 'c-cyan'); acted(); }
     else note('gachaMsg', '골드가 부족해요', 'c-bad');
   });
   rd$('inv').addEventListener('click', (e) => {
@@ -235,7 +236,7 @@ export function createRoundUI(deps) {
   });
   rd$('equipBtn').addEventListener('click', () => {
     if (!canAct() || selUid == null || gachaBusy()) return;
-    if (equip(S.P, selUid)) { audio.sfx('equip'); refresh(true); }
+    if (equip(S.P, selUid)) { audio.sfx('equip'); acted(); }
   });
   rd$('sellBtn').addEventListener('click', () => {
     if (!canAct() || selUid == null || gachaBusy()) return;
@@ -244,7 +245,7 @@ export function createRoundUI(deps) {
     if (r.ok) {
       audio.sfx('sell');
       note('enhMsg', `${plWeaponName(it.id)} +${it.lv} 판매 · +${formatNum(r.gold)}G`, 'c-gold');
-      selUid = null; refresh(true);
+      selUid = null; acted();
     }
   });
   rd$('soundBtn').addEventListener('click', () => {
@@ -338,7 +339,7 @@ export function createRoundUI(deps) {
     snaps[S.myId] = plSnapshot(S.P);
     const players = S.room.players;
     const list = players.map((p) => ({ id: p.id, p, s: snaps[p.id] || null }));
-    const ranked = rankPlayers(list.map((x) => (x.s ? { id: x.id, ...x.s } : { id: x.id, score: 0, weapon: null, lvReachedAt: 1e15 })));
+    const ranked = rankPlayers(list.map((x) => (x.s ? { id: x.id, ...x.s } : { id: x.id, score: BARE_ATK, weapon: null, lvReachedAt: 1e15 } /* bare-handed, as the host judges it */)));
     const byId = new Map(list.map((x) => [x.id, x]));
     return ranked.map((r) => ({ ...byId.get(r.id), rank: r.rank }));
   }
@@ -374,22 +375,16 @@ export function createRoundUI(deps) {
     }
   }
 
-  // ---- frame loop: round time from the host clock, auto attacks, snapshot, draw
-  function frame(t) {
-    raf = requestAnimationFrame(frame);
+  // ---- game logic: round time from the host clock, auto attacks, end. Runs from a timer
+  // (rAF stops in hidden tabs) and from every frame (smooth fx while visible).
+  function step() {
     if (!S) return;
     const { room, round, P } = S;
     const hn = room.hostNow();
-    const dur = round.endAt - round.startAt;
-    if (hn < round.startAt) {
-      const left = Math.ceil((round.startAt - hn) / 1000);
-      rd$('countdown').classList.add('show');
-      rd$('countdown').querySelector('b').textContent = String(Math.max(1, left));
-    } else {
+    if (hn >= round.startAt) {
       if (!started) { started = true; rd$('countdown').classList.remove('show'); audio.sfx('stage'); refresh(true); }
-      const el = Math.min(hn - round.startAt, dur);
-      const evs = plAdvance(P, S.rng, el);
-      if (evs.length) visual(evs.filter((e) => e.type !== 'hit' || Math.random() < 0.5), 'auto');
+      const evs = plAdvance(P, S.rng, Math.min(hn - round.startAt, round.endAt - round.startAt));
+      if (evs.length && raf) visual(evs.filter((e) => e.type !== 'hit' || Math.random() < 0.5), 'auto');
       if (hn >= round.endAt && !ended) {
         ended = true;
         skipGacha(); skipGacha();
@@ -399,11 +394,35 @@ export function createRoundUI(deps) {
       }
     }
     if (!P.monster) spawnMonster(P);
-    room.sendSnapshot(plSnapshot(P));
     const left = Math.max(0, round.endAt - Math.max(hn, round.startAt));
-    rd$('timer').textContent = plClock(hn < round.startAt ? dur : left);
+    rd$('timer').textContent = plClock(hn < round.startAt ? round.endAt - round.startAt : left);
     const fin = started && !ended && left <= RD_FINAL_MS;
     if (fin !== lastFinal) { lastFinal = fin; document.body.classList.toggle('final', fin); }
+  }
+  // Snapshot to the room (net throttles to 2/s and trails the newest one); force = send now.
+  function pushSnap(force) {
+    if (!S) return;
+    if (force) snapForced++;
+    S.room.sendSnapshot(plSnapshot(S.P), !!force);
+  }
+  function tick() { step(); pushSnap(false); }
+  // After an action: redraw the panels and send the new state at once.
+  function acted() { refresh(true); pushSnap(true); }
+  document.addEventListener('visibilitychange', () => { if (S && document.visibilityState === 'hidden') { step(); pushSnap(true); } });
+  addEventListener('pagehide', () => { if (S) { step(); pushSnap(true); } });
+
+  // ---- frame loop: countdown, timer, panels, draw
+  function frame(t) {
+    raf = requestAnimationFrame(frame);
+    if (!S) return;
+    step();
+    const { room, round, P } = S;
+    const hn = room.hostNow();
+    if (hn < round.startAt) {
+      const left = Math.ceil((round.startAt - hn) / 1000);
+      rd$('countdown').classList.add('show');
+      rd$('countdown').querySelector('b').textContent = String(Math.max(1, left));
+    }
     if (t - lastUi > RD_UI_MS) { lastUi = t; refresh(false); }
     renderer.draw(P, t / 1000);
   }
@@ -421,11 +440,14 @@ export function createRoundUI(deps) {
     layout();
     if (ctx.resumed) feed({ text: '다시 접속했어요 — 이어서 진행해요', color: '#6ad8ff' }, true);
     refresh(true);
+    tickTimer = setInterval(tick, RD_TICK_MS);
+    tick();
     raf = requestAnimationFrame(frame);
   }
   function stop() {
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
+    clearInterval(tickTimer); tickTimer = 0;
     clearGachaSounds();
     while (fx.gachaShown()) fx.gachaSkip();
     document.body.classList.remove('final');
@@ -446,6 +468,7 @@ export function createRoundUI(deps) {
     get started() { return started; },
     get ended() { return ended; },
     get attackClicks() { return attackClicks; },
+    get snapForced() { return snapForced; },
     gachaShown: () => fx.gachaShown(),
     refresh,
   };

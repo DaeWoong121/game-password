@@ -104,6 +104,7 @@ function netRoom(transport, nickname, opts) {
   let closed = false;
   let tickTimer = null;
   let lastSnapAt = -Infinity;
+  let snapTrail = null; // pending trailing snapshot send (timer)
   let evSeq = 0;
   let startedRound = 0; // last roundNo we emitted 'start' for
   let endedRound = 0; // last roundNo we emitted 'end' for
@@ -134,6 +135,13 @@ function netRoom(transport, nickname, opts) {
   };
   const send = (type, payload) => { if (!closed) transport.send(type, { ...payload, from: connId }); };
   const hostNow = () => now() + offset;
+  // Send my newest stored snapshot now (cancels a pending trailing send).
+  function sendOwnSnap() {
+    if (snapTrail) { clearTimeout(snapTrail); timers.delete(snapTrail); snapTrail = null; }
+    if (myId == null || closed || !snaps[myId]) return;
+    lastSnapAt = now();
+    send('snap', { pid: myId, data: snaps[myId] });
+  }
   const sorted = () => [...st.players].sort((a, b) => a.order - b.order);
   const isLive = (c) => c === connId || live.has(c) || Date.now() - (heard.get(c) ?? -Infinity) < T.heard;
   const hostPlayer = () => sorted().find((p) => isLive(p.connId)) || null;
@@ -202,6 +210,7 @@ function netRoom(transport, nickname, opts) {
     }
     if (st.round && st.roundNo > startedRound) {
       startedRound = st.roundNo;
+      if (snapTrail) { clearTimeout(snapTrail); timers.delete(snapTrail); snapTrail = null; }
       snaps = {};
       lastSnapAt = -Infinity;
       emit('start', { ...st.round });
@@ -519,13 +528,20 @@ function netRoom(transport, nickname, opts) {
       commit(next);
       return { ok: true, round: { ...next.round } };
     },
-    sendSnapshot(s) {
+    // At most one send per NET_SNAPSHOT_MS. A throttled call is not lost: a trailing send of the
+    // newest snapshot goes out when the window ends. force=true sends now (after an action, or
+    // when the page is being hidden and timers may stall).
+    sendSnapshot(s, force = false) {
       if (myId == null || closed) return false;
       snaps[myId] = netClone(s);
       const t = now();
-      if (t - lastSnapAt < NET_SNAPSHOT_MS) return false;
-      lastSnapAt = t;
-      send('snap', { pid: myId, data: s });
+      if (!force && t - lastSnapAt < NET_SNAPSHOT_MS) {
+        if (!snapTrail) {
+          snapTrail = later(() => { snapTrail = null; sendOwnSnap(); }, Math.max(0, NET_SNAPSHOT_MS - (t - lastSnapAt)));
+        }
+        return false;
+      }
+      sendOwnSnap();
       return true;
     },
     sendEvent(type, data) {

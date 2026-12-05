@@ -78,7 +78,7 @@ test('3 players join, ready, host starts with seed/startAt/endAt', async () => {
   assert.deepEqual(a.round, r);
 });
 
-test('snapshots are delivered and throttled to 2 per second', async () => {
+test('snapshots are delivered and throttled to 2 per second (a throttled one trails)', async () => {
   const bus = createMemoryBus();
   let fake = 1000000;
   const now = () => fake;
@@ -91,13 +91,44 @@ test('snapshots are delivered and throttled to 2 per second', async () => {
   fake += 300; assert.equal(b.sendSnapshot({ atk: 3 }), false);
   fake += 100; assert.equal(b.sendSnapshot({ atk: 4 }), true); // 500ms after the first
   fake += 499; assert.equal(b.sendSnapshot({ atk: 5 }), false);
-  await until(() => got.length === 2);
-  await sleep(30);
-  assert.deepEqual(got.map((g) => g.data.atk), [1, 4]);
-  assert.equal(got[0].from, b.me.id);
-  assert.equal(bus.log.filter((m) => m.type === 'snap').length, 2);
-  assert.equal(a.snapshots[b.me.id].atk, 4);
   assert.equal(b.snapshots[b.me.id].atk, 5); // own latest is kept locally
+  await until(() => got.length === 3); // atk 5 goes out as the trailing send when the window ends
+  await sleep(30);
+  assert.deepEqual(got.map((g) => g.data.atk), [1, 4, 5]);
+  assert.equal(got[0].from, b.me.id);
+  assert.equal(bus.log.filter((m) => m.type === 'snap').length, 3);
+  assert.equal(a.snapshots[b.me.id].atk, 5);
+});
+
+test('throttled snapshot then nothing more: the newest one still arrives (trailing send)', async () => {
+  const bus = createMemoryBus();
+  const a = await host(bus, 'A');
+  const b = await guest(bus, a.code, 'B');
+  const got = [];
+  a.on('snapshot', (s) => got.push(s.data.w));
+  assert.equal(b.sendSnapshot({ w: 'old' }), true);
+  assert.equal(b.sendSnapshot({ w: 'mid' }), false);
+  assert.equal(b.sendSnapshot({ w: 'new' }), false); // e.g. an enhance right before the tab is hidden
+  await sleep(150);
+  assert.deepEqual(got, ['old']); // still inside the 500 ms window
+  await until(() => got.length === 2, 1500);
+  await sleep(600);
+  assert.deepEqual(got, ['old', 'new']); // one trailing send with the newest value, no more
+  assert.equal(a.snapshots[b.me.id].w, 'new');
+});
+
+test('force sends at once, inside the throttle window', async () => {
+  const bus = createMemoryBus();
+  const a = await host(bus, 'A');
+  const b = await guest(bus, a.code, 'B');
+  const got = [];
+  a.on('snapshot', (s) => got.push(s.data.w));
+  b.sendSnapshot({ w: 1 });
+  assert.equal(b.sendSnapshot({ w: 2 }, true), true);
+  await until(() => got.length === 2, 300);
+  assert.deepEqual(got, [1, 2]);
+  await sleep(600);
+  assert.deepEqual(got, [1, 2]); // no trailing duplicate
 });
 
 test('host leaves mid-round: earliest remaining joiner takes over, endAt kept, end judged once', async () => {

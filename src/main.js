@@ -201,6 +201,7 @@ function mnBoot() {
       get round() { return room ? room.round : null; },
       get started() { return roundUI.started; },
       get attackClicks() { return roundUI.attackClicks; },
+      get snapForced() { return roundUI.snapForced; },
       get results() { return lastResults; },
       hostNow: () => (room ? room.hostNow() : Date.now()),
       rngState: () => (roundUI.rng ? roundUI.rng.state : null),
