@@ -153,6 +153,9 @@ revoke all on function public.account_logout(text) from public;
 grant execute on function public.account_logout(text) to anon;
 
 -- token overload of the 환생 ranking submit (same rules as the password version)
+-- an older function with the same argument types but other parameter names blocks
+-- `create or replace`, so drop that exact signature first
+drop function if exists public.submit_rebirth_rank(text, int, int, int);
 create or replace function public.submit_rebirth_rank(
   p_token text, p_best_stage int, p_rebirths int, p_codex int)
 returns void
@@ -189,6 +192,7 @@ revoke all on function public.submit_rebirth_rank(text, int, int, int) from publ
 grant execute on function public.submit_rebirth_rank(text, int, int, int) to anon;
 
 -- token overload of the 스피드런 ranking submit
+drop function if exists public.submit_speedrun_rank(text, int, int, int, text, int, text, text, int);
 create or replace function public.submit_speedrun_rank(
   p_token text, p_clear_seconds int, p_destroys int, p_best_level int,
   p_best_rarity text, p_pulls int, p_clear_weapon text, p_clear_rarity text, p_clear_level int)
