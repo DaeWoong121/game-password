@@ -1777,6 +1777,7 @@ function netRoom(transport, nickname, opts) {
     lastSnapAt = t;
     lastSnapKey = key;
     send('snap', { pid: myId, data: snaps[myId] });
+    emit('snapSent', netClone(snaps[myId])); // local only: the UI marks the carried feed as published
     return true;
   }
   const sorted = () => [...st.players].sort((a, b) => a.order - b.order);
@@ -2498,6 +2499,42 @@ function plShareable(type, data) {
   if (type === 'destroy') return true;
   if (type === 'pull') return RARITY_RANK[weaponById(data.id) ? weaponById(data.id).rarity : 'common'] >= RARITY_RANK.rare;
   return false;
+}
+
+// ---- feed carried in snapshots (no separate realtime messages; Supabase counts every delivery)
+// A sender keeps a small log {items:[{seq, type, data}], pub}; snapshot.feed = its items. seq is
+// the room time of the item (strictly increasing, also across a refresh), pub the highest seq that
+// went out in a sent snapshot. Several enhance successes between two sent snapshots collapse into
+// the highest +lv; destroys and rare pulls are always kept. Receivers show each seq once per sender.
+const PL_FEED_MAX = 5;
+function plFeedLog() { return { items: [], pub: -Infinity, last: -Infinity }; }
+/** Add my shareable event (returns false if not shareable). roomNow = room.hostNow(). */
+function plFeedAdd(log, type, data, roomNow) {
+  if (!plShareable(type, data)) return false;
+  const seq = Math.max(Math.floor(roomNow), log.last + 1);
+  log.last = seq;
+  const tail = log.items[log.items.length - 1];
+  if (type === 'enh' && tail && tail.type === 'enh' && tail.seq > log.pub) { // unsent: coalesce
+    log.items[log.items.length - 1] = { seq, type, data: data.lv >= tail.data.lv ? { ...data } : { ...tail.data } };
+    return true;
+  }
+  log.items.push({ seq, type, data: { ...data } });
+  if (log.items.length > PL_FEED_MAX) log.items.splice(0, log.items.length - PL_FEED_MAX);
+  return true;
+}
+/** A snapshot carrying `feed` went out: its items count as published. */
+function plFeedSent(log, feed) {
+  for (const it of feed || []) if (it.seq > log.pub) log.pub = it.seq;
+}
+/** Receiver: items of `feed` newer than seen[from] (seen starts at `since`: my round start / rejoin
+ * time, so an old log is not replayed), in seq order; updates seen. */
+function plFeedNew(seen, from, feed, since) {
+  if (!Array.isArray(feed)) return [];
+  const last = seen.has(from) ? seen.get(from) : since;
+  const out = feed.filter((it) => it && Number.isFinite(it.seq) && it.seq > last).sort((x, y) => x.seq - y.seq);
+  if (out.length) seen.set(from, out[out.length - 1].seq);
+  else if (!seen.has(from)) seen.set(from, last);
+  return out;
 }
 
 // Feed line for an event of player `nick`: {text, color} or null.
@@ -6020,6 +6057,7 @@ function createRoundUI(deps) {
   let S = null; // { room, round, P, rng, myId, nick }
   let raf = 0, tickTimer = 0, snapForced = 0, started = false, ended = false, lastUi = 0, selUid = null, lastFinal = false;
   let attackClicks = 0, clickHintAt = -Infinity;
+  let feedLog = plFeedLog(), feedSeen = new Map(), feedSince = 0; // feed carried in snapshots
   let aim = null; // hand index of the attack / ally card waiting for a target
   let giftAim = null; // gift share waiting for a teammate (team mode, 2+ teammates online)
   const cardLog = { played: 0, received: 0, blocked: 0, paid: 0, sentReplies: 0, guards: 0, giftsSent: 0, giftsGot: 0, giftGold: 0 }; // test hook
@@ -6052,10 +6090,10 @@ function createRoundUI(deps) {
     clearTimeout(notes[id]);
     notes[id] = setTimeout(() => { el.textContent = ''; }, ms);
   }
-  // My event: shown in my feed, shared with the room when it is worth it.
+  // My event: shown in my feed; shareable ones ride along in my next snapshot (no extra message).
   function share(type, data) {
     if (type !== 'enh' || plShareable(type, data)) feed(plFeedLine('나', type, data), true);
-    if (plShareable(type, data)) S.room.sendEvent(type, data);
+    plFeedAdd(feedLog, type, data, S.room.hostNow());
   }
 
   const canAct = () => !!S && started && !ended;
@@ -6113,8 +6151,8 @@ function createRoundUI(deps) {
   }
 
   // ---- actions
-  rd$('enhanceBtn').addEventListener('click', () => {
-    if (!canAct() || gachaBusy()) return;
+  rd$('enhanceBtn').addEventListener('click', (e) => {
+    if (!e.isTrusted || !canAct() || gachaBusy()) return; // no scripted clicks (like hunting)
     if (fx.gachaShown()) fx.gachaSkip();
     const P = S.P, it = equippedItem(P);
     if (!it) { note('enhMsg', '맨손이에요 — 뽑기로 무기를 얻으세요', 'c-bad'); return; }
@@ -6177,8 +6215,8 @@ function createRoundUI(deps) {
     if (r.sold.length) share('autosell', { items: r.sold });
     acted();
   }
-  rd$('pull1').addEventListener('click', () => doPull(1));
-  rd$('pull10').addEventListener('click', () => doPull(10));
+  rd$('pull1').addEventListener('click', (e) => { if (e.isTrusted) doPull(1); });
+  rd$('pull10').addEventListener('click', (e) => { if (e.isTrusted) doPull(10); });
   function doBuy(n) {
     if (!canAct()) return;
     const cost = ticketCost(S.P, n);
@@ -6187,10 +6225,10 @@ function createRoundUI(deps) {
     note('gachaMsg', `뽑기권 ${n}장 구매! (−${formatNum(cost)}G)`, 'c-gold');
     acted();
   }
-  rd$('buy1').addEventListener('click', () => doBuy(1));
-  rd$('buy10').addEventListener('click', () => doBuy(10));
-  rd$('autoBtn').addEventListener('click', () => {
-    if (!canAct()) return;
+  rd$('buy1').addEventListener('click', (e) => { if (e.isTrusted) doBuy(1); });
+  rd$('buy10').addEventListener('click', (e) => { if (e.isTrusted) doBuy(10); });
+  rd$('autoBtn').addEventListener('click', (e) => {
+    if (!e.isTrusted || !canAct()) return;
     if (buyAuto(S.P)) { audio.sfx('buy'); note('gachaMsg', `자동 공격 Lv ${S.P.autoLv}!`, 'c-cyan'); acted(); }
     else note('gachaMsg', '골드가 부족해요', 'c-bad');
   });
@@ -6637,7 +6675,7 @@ function createRoundUI(deps) {
   function pushSnap(force) {
     if (!S) return;
     if (force) snapForced++;
-    S.room.sendSnapshot(plSnapshot(S.P), !!force);
+    S.room.sendSnapshot({ ...plSnapshot(S.P), feed: feedLog.items }, !!force);
   }
   function tick() { step(); pushSnap(false); }
   // After an action: redraw the panels; the throttled send delivers the new state within the window
@@ -6671,6 +6709,7 @@ function createRoundUI(deps) {
     clearAim();
     rd$('hitBig').className = '';
     clickTimes.length = 0;
+    feedLog = plFeedLog(); feedSeen = new Map(); feedSince = ctx.room.hostNow(); // older items: not replayed
     rd$('feed').textContent = '';
     rd$('judging').classList.remove('show');
     rd$('tbCode').textContent = ctx.room.code;
@@ -6693,6 +6732,16 @@ function createRoundUI(deps) {
     rd$('countdown').classList.remove('show');
     S = null;
   }
+  // Another player's snapshot ({from, data}): show its feed items I have not shown yet.
+  function remoteSnap(e) {
+    if (!S || !e || e.from === S.myId) return;
+    const items = plFeedNew(feedSeen, e.from, e.data && e.data.feed, feedSince);
+    if (!items.length) return;
+    const p = S.room.players.find((x) => x.id === e.from);
+    for (const it of items) feed(plFeedLine(p ? p.nickname : '누군가', it.type, it.data || {}), false);
+  }
+  // My snapshot went out: its feed items are published (no more enhance coalescing into them).
+  function snapSent(data) { if (S && data) plFeedSent(feedLog, data.feed); }
   // A room event from another player ({from, type, data}).
   function remoteEvent(e) {
     if (!S || e.from === S.myId) return;
@@ -6702,7 +6751,7 @@ function createRoundUI(deps) {
   }
 
   return {
-    start, stop, remoteEvent, feed,
+    start, stop, remoteEvent, remoteSnap, snapSent, feed,
     get P() { return S ? S.P : null; },
     get rng() { return S ? S.rng : null; },
     get started() { return started; },
@@ -6974,6 +7023,8 @@ function mnBoot() {
         if (room) lobby.showRoom(room, { error: '라운드가 취소됐어요 (연결이 엇갈렸어요) — 다시 시작해 주세요' });
       }),
       r.on('event', (e) => roundUI.remoteEvent(e)),
+      r.on('snapshot', (e) => roundUI.remoteSnap(e)),
+      r.on('snapSent', (d) => roundUI.snapSent(d)),
       r.on('connection', (c) => mnNetBadge(c.reconnecting)),
       r.on('error', (e) => {
         const nick = session.nickname;

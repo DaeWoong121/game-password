@@ -214,6 +214,14 @@ with sync_playwright() as p:
     check('자동 판매' in feedB and '보관함이 가득' in feedB, 'own feed says weapons were auto-sold because the 보관함 was full')
     A.wait_for_function("() => /영희/.test(document.querySelector('#feed').textContent) && /뽑음/.test(document.querySelector('#feed').textContent)", timeout=5000)
     check(True, 'another player sees "영희 ... 뽑음" in the feed')
+    check(B(A, "b.room.snapshots[b.room.players.find((p) => p.nickname === '영희').id].feed.some((i) => i.type === 'pull')"),
+          'the pull reached the others inside 영희\'s snapshot (feed carried in snapshots)')
+    # scripted clicks on the action buttons are ignored (like hunting): only real input acts
+    st0 = Bp.evaluate("() => { const P = window.__battle.P; return [P.stats.enhances, P.stats.pulls, P.tickets, P.autoLv].join(); }")
+    Bp.evaluate("() => ['enhanceBtn', 'pull1', 'pull10', 'buy1', 'buy10', 'autoBtn'].forEach((id) => document.getElementById(id).click())")
+    Bp.wait_for_timeout(100)
+    st1 = Bp.evaluate("() => { const P = window.__battle.P; return [P.stats.enhances, P.stats.pulls, P.tickets, P.autoLv].join(); }")
+    check(st0 == st1, f'untrusted button clicks do nothing ({st0} -> {st1})')
     A.wait_for_function("() => { const c = document.querySelector('.pcard[data-nick=\"영희\"]'); return c && c.querySelector('img') && /공격력/.test(c.textContent); }", timeout=5000)
     check(True, 'opponent card shows weapon picture and attack')
     # ---- background tab: no animation frames -> logic + snapshots still run; an action right

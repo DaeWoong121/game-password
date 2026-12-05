@@ -172,6 +172,21 @@ test('an unchanged snapshot is not resent (except as a keepalive)', async () => 
   await until(() => a.snapshots[b.me.id].atk === 2);
 });
 
+test('a new feed item makes the snapshot new; snapSent fires only for snapshots that went out', async () => {
+  const bus = createMemoryBus();
+  let fake = 1000000;
+  const now = () => fake;
+  const a = await host(bus, 'A', { opts: { now } });
+  const b = await guest(bus, a.code, 'B', { opts: { now } });
+  const sent = [];
+  b.on('snapSent', (d) => sent.push(d.feed.length));
+  assert.equal(b.sendSnapshot({ atk: 1, feed: [] }), true);
+  fake += 600; assert.equal(b.sendSnapshot({ atk: 1, feed: [] }), false); // unchanged: skipped
+  fake += 600; assert.equal(b.sendSnapshot({ atk: 1, feed: [{ seq: 1, type: 'destroy', data: { lv: 9 } }] }), true);
+  assert.deepEqual(sent, [0, 1]);
+  await until(() => ((a.snapshots[b.me.id] || {}).feed || []).length === 1);
+});
+
 test('host skips its beat while state messages are going out', async () => {
   const bus = createMemoryBus();
   const a = await host(bus, 'A');

@@ -139,6 +139,8 @@ function mnBoot() {
         if (room) lobby.showRoom(room, { error: '라운드가 취소됐어요 (연결이 엇갈렸어요) — 다시 시작해 주세요' });
       }),
       r.on('event', (e) => roundUI.remoteEvent(e)),
+      r.on('snapshot', (e) => roundUI.remoteSnap(e)),
+      r.on('snapSent', (d) => roundUI.snapSent(d)),
       r.on('connection', (c) => mnNetBadge(c.reconnecting)),
       r.on('error', (e) => {
         const nick = session.nickname;

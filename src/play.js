@@ -138,6 +138,42 @@ export function plShareable(type, data) {
   return false;
 }
 
+// ---- feed carried in snapshots (no separate realtime messages; Supabase counts every delivery)
+// A sender keeps a small log {items:[{seq, type, data}], pub}; snapshot.feed = its items. seq is
+// the room time of the item (strictly increasing, also across a refresh), pub the highest seq that
+// went out in a sent snapshot. Several enhance successes between two sent snapshots collapse into
+// the highest +lv; destroys and rare pulls are always kept. Receivers show each seq once per sender.
+export const PL_FEED_MAX = 5;
+export function plFeedLog() { return { items: [], pub: -Infinity, last: -Infinity }; }
+/** Add my shareable event (returns false if not shareable). roomNow = room.hostNow(). */
+export function plFeedAdd(log, type, data, roomNow) {
+  if (!plShareable(type, data)) return false;
+  const seq = Math.max(Math.floor(roomNow), log.last + 1);
+  log.last = seq;
+  const tail = log.items[log.items.length - 1];
+  if (type === 'enh' && tail && tail.type === 'enh' && tail.seq > log.pub) { // unsent: coalesce
+    log.items[log.items.length - 1] = { seq, type, data: data.lv >= tail.data.lv ? { ...data } : { ...tail.data } };
+    return true;
+  }
+  log.items.push({ seq, type, data: { ...data } });
+  if (log.items.length > PL_FEED_MAX) log.items.splice(0, log.items.length - PL_FEED_MAX);
+  return true;
+}
+/** A snapshot carrying `feed` went out: its items count as published. */
+export function plFeedSent(log, feed) {
+  for (const it of feed || []) if (it.seq > log.pub) log.pub = it.seq;
+}
+/** Receiver: items of `feed` newer than seen[from] (seen starts at `since`: my round start / rejoin
+ * time, so an old log is not replayed), in seq order; updates seen. */
+export function plFeedNew(seen, from, feed, since) {
+  if (!Array.isArray(feed)) return [];
+  const last = seen.has(from) ? seen.get(from) : since;
+  const out = feed.filter((it) => it && Number.isFinite(it.seq) && it.seq > last).sort((x, y) => x.seq - y.seq);
+  if (out.length) seen.set(from, out[out.length - 1].seq);
+  else if (!seen.has(from)) seen.set(from, last);
+  return out;
+}
+
 // Feed line for an event of player `nick`: {text, color} or null.
 //   enh {lv}  destroy {id, lv}  pull {id, n}  autosell {items:[{id,lv,gold}]}
 export function plFeedLine(nick, type, data) {

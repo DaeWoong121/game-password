@@ -4,7 +4,8 @@ import { makeRng } from '../src/rng.js';
 import { newPlayer, pull, enhance, clickPlayer, rankPlayers } from '../src/battle.js';
 import { BARE_ATK } from '../src/balance.js';
 import { plPlayerSeed, plAdvance, plSnapshot, plComputeResults, plHighlights, plShareable, plFeedLine,
-  plSaveKey, plPack, plUnpack, plClickGate, PL_CLICK_MAX, plClock } from '../src/play.js';
+  plSaveKey, plPack, plUnpack, plClickGate, PL_CLICK_MAX, plClock,
+  plFeedLog, plFeedAdd, plFeedSent, plFeedNew, PL_FEED_MAX } from '../src/play.js';
 
 test('rng state resumes the same sequence', () => {
   const a = makeRng(42);
@@ -93,4 +94,40 @@ test('click gate allows 18 per second', () => {
   assert.equal(plClock(61000), '1:01');
   assert.equal(plClock(0), '0:00');
   assert.equal(plClock(500), '0:01');
+});
+
+test('feed in snapshots: enhance successes between sent snapshots collapse to the highest +lv', () => {
+  const log = plFeedLog();
+  assert.equal(plFeedAdd(log, 'enh', { id: 'iron_sword', lv: 4 }, 1000), false); // not shareable
+  plFeedAdd(log, 'enh', { id: 'iron_sword', lv: 5 }, 1000);
+  plFeedAdd(log, 'enh', { id: 'iron_sword', lv: 6 }, 1000); // same ms: seq still increases
+  plFeedAdd(log, 'enh', { id: 'iron_sword', lv: 7 }, 1100);
+  assert.equal(log.items.length, 1);
+  assert.deepEqual(log.items[0].data, { id: 'iron_sword', lv: 7 });
+  plFeedAdd(log, 'destroy', { id: 'iron_sword', lv: 8 }, 1200); // destroys are kept
+  plFeedAdd(log, 'enh', { id: 'old_dagger', lv: 5 }, 1300);
+  plFeedAdd(log, 'pull', { id: 'silver_sword', n: 1 }, 1350); // rare pulls kept
+  assert.deepEqual(log.items.map((i) => i.type), ['enh', 'destroy', 'enh', 'pull']);
+  plFeedSent(log, log.items.map((i) => ({ ...i }))); // published
+  plFeedAdd(log, 'enh', { id: 'old_dagger', lv: 6 }, 1400);
+  plFeedAdd(log, 'enh', { id: 'old_dagger', lv: 7 }, 1500);
+  assert.deepEqual(log.items.slice(-2).map((i) => [i.type, i.data.lv]), [['pull', undefined], ['enh', 7]]);
+  for (let i = 0; i < 10; i++) plFeedAdd(log, 'destroy', { id: 'iron_sword', lv: 9 }, 2000 + i);
+  assert.equal(log.items.length, PL_FEED_MAX);
+  const seqs = log.items.map((i) => i.seq);
+  assert.deepEqual(seqs, [...seqs].sort((a, b) => a - b));
+  assert.equal(new Set(seqs).size, seqs.length);
+});
+
+test('feed in snapshots: receivers show each item once, nothing from before their start', () => {
+  const seen = new Map();
+  const old = [{ seq: 500, type: 'enh', data: { lv: 9 } }];
+  assert.deepEqual(plFeedNew(seen, 'p2', old, 900), []); // older than my round start / rejoin
+  const feed = [...old, { seq: 1000, type: 'destroy', data: { lv: 9 } }, { seq: 1200, type: 'enh', data: { lv: 5 } }];
+  assert.deepEqual(plFeedNew(seen, 'p2', feed, 900).map((i) => i.seq), [1000, 1200]);
+  assert.deepEqual(plFeedNew(seen, 'p2', feed, 900), []); // keepalive / repeated snapshot
+  assert.deepEqual(plFeedNew(seen, 'p3', feed, 900).map((i) => i.seq), [1000, 1200]); // per sender
+  const more = [...feed.slice(1), { seq: 1300, type: 'pull', data: { id: 'silver_sword', n: 1 } }];
+  assert.deepEqual(plFeedNew(seen, 'p2', more, 900).map((i) => i.seq), [1300]);
+  assert.deepEqual(plFeedNew(seen, 'p2', undefined, 900), []);
 });

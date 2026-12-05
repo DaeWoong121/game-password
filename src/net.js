@@ -161,6 +161,7 @@ function netRoom(transport, nickname, opts) {
     lastSnapAt = t;
     lastSnapKey = key;
     send('snap', { pid: myId, data: snaps[myId] });
+    emit('snapSent', netClone(snaps[myId])); // local only: the UI marks the carried feed as published
     return true;
   }
   const sorted = () => [...st.players].sort((a, b) => a.order - b.order);

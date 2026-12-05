@@ -9,7 +9,7 @@ import { CARDS, CD_HAND_MAX, playCard, applyCard, applyPay, cdNextDealIn, cdStat
 import { formatNum } from './format.js';
 import { SPRITES } from './sprites.js';
 import { createRenderer, gachaTimeline, MONSTER_POS, VIEW_W, VIEW_H } from './render.js';
-import { plAdvance, plSnapshot, plShareable, plFeedLine, plCardLine, plClickGate, PL_CLICK_MAX, plClock, plWeaponName, plRarityOf,
+import { plAdvance, plSnapshot, plShareable, plFeedLine, plFeedLog, plFeedAdd, plFeedSent, plFeedNew, plCardLine, plClickGate, PL_CLICK_MAX, plClock, plWeaponName, plRarityOf,
   plTeam, plCanTarget, plTargetIds } from './play.js';
 
 const rd$ = (id) => document.getElementById(id);
@@ -71,6 +71,7 @@ export function createRoundUI(deps) {
   let S = null; // { room, round, P, rng, myId, nick }
   let raf = 0, tickTimer = 0, snapForced = 0, started = false, ended = false, lastUi = 0, selUid = null, lastFinal = false;
   let attackClicks = 0, clickHintAt = -Infinity;
+  let feedLog = plFeedLog(), feedSeen = new Map(), feedSince = 0; // feed carried in snapshots
   let aim = null; // hand index of the attack / ally card waiting for a target
   let giftAim = null; // gift share waiting for a teammate (team mode, 2+ teammates online)
   const cardLog = { played: 0, received: 0, blocked: 0, paid: 0, sentReplies: 0, guards: 0, giftsSent: 0, giftsGot: 0, giftGold: 0 }; // test hook
@@ -103,10 +104,10 @@ export function createRoundUI(deps) {
     clearTimeout(notes[id]);
     notes[id] = setTimeout(() => { el.textContent = ''; }, ms);
   }
-  // My event: shown in my feed, shared with the room when it is worth it.
+  // My event: shown in my feed; shareable ones ride along in my next snapshot (no extra message).
   function share(type, data) {
     if (type !== 'enh' || plShareable(type, data)) feed(plFeedLine('나', type, data), true);
-    if (plShareable(type, data)) S.room.sendEvent(type, data);
+    plFeedAdd(feedLog, type, data, S.room.hostNow());
   }
 
   const canAct = () => !!S && started && !ended;
@@ -164,8 +165,8 @@ export function createRoundUI(deps) {
   }
 
   // ---- actions
-  rd$('enhanceBtn').addEventListener('click', () => {
-    if (!canAct() || gachaBusy()) return;
+  rd$('enhanceBtn').addEventListener('click', (e) => {
+    if (!e.isTrusted || !canAct() || gachaBusy()) return; // no scripted clicks (like hunting)
     if (fx.gachaShown()) fx.gachaSkip();
     const P = S.P, it = equippedItem(P);
     if (!it) { note('enhMsg', '맨손이에요 — 뽑기로 무기를 얻으세요', 'c-bad'); return; }
@@ -228,8 +229,8 @@ export function createRoundUI(deps) {
     if (r.sold.length) share('autosell', { items: r.sold });
     acted();
   }
-  rd$('pull1').addEventListener('click', () => doPull(1));
-  rd$('pull10').addEventListener('click', () => doPull(10));
+  rd$('pull1').addEventListener('click', (e) => { if (e.isTrusted) doPull(1); });
+  rd$('pull10').addEventListener('click', (e) => { if (e.isTrusted) doPull(10); });
   function doBuy(n) {
     if (!canAct()) return;
     const cost = ticketCost(S.P, n);
@@ -238,10 +239,10 @@ export function createRoundUI(deps) {
     note('gachaMsg', `뽑기권 ${n}장 구매! (−${formatNum(cost)}G)`, 'c-gold');
     acted();
   }
-  rd$('buy1').addEventListener('click', () => doBuy(1));
-  rd$('buy10').addEventListener('click', () => doBuy(10));
-  rd$('autoBtn').addEventListener('click', () => {
-    if (!canAct()) return;
+  rd$('buy1').addEventListener('click', (e) => { if (e.isTrusted) doBuy(1); });
+  rd$('buy10').addEventListener('click', (e) => { if (e.isTrusted) doBuy(10); });
+  rd$('autoBtn').addEventListener('click', (e) => {
+    if (!e.isTrusted || !canAct()) return;
     if (buyAuto(S.P)) { audio.sfx('buy'); note('gachaMsg', `자동 공격 Lv ${S.P.autoLv}!`, 'c-cyan'); acted(); }
     else note('gachaMsg', '골드가 부족해요', 'c-bad');
   });
@@ -688,7 +689,7 @@ export function createRoundUI(deps) {
   function pushSnap(force) {
     if (!S) return;
     if (force) snapForced++;
-    S.room.sendSnapshot(plSnapshot(S.P), !!force);
+    S.room.sendSnapshot({ ...plSnapshot(S.P), feed: feedLog.items }, !!force);
   }
   function tick() { step(); pushSnap(false); }
   // After an action: redraw the panels; the throttled send delivers the new state within the window
@@ -722,6 +723,7 @@ export function createRoundUI(deps) {
     clearAim();
     rd$('hitBig').className = '';
     clickTimes.length = 0;
+    feedLog = plFeedLog(); feedSeen = new Map(); feedSince = ctx.room.hostNow(); // older items: not replayed
     rd$('feed').textContent = '';
     rd$('judging').classList.remove('show');
     rd$('tbCode').textContent = ctx.room.code;
@@ -744,6 +746,16 @@ export function createRoundUI(deps) {
     rd$('countdown').classList.remove('show');
     S = null;
   }
+  // Another player's snapshot ({from, data}): show its feed items I have not shown yet.
+  function remoteSnap(e) {
+    if (!S || !e || e.from === S.myId) return;
+    const items = plFeedNew(feedSeen, e.from, e.data && e.data.feed, feedSince);
+    if (!items.length) return;
+    const p = S.room.players.find((x) => x.id === e.from);
+    for (const it of items) feed(plFeedLine(p ? p.nickname : '누군가', it.type, it.data || {}), false);
+  }
+  // My snapshot went out: its feed items are published (no more enhance coalescing into them).
+  function snapSent(data) { if (S && data) plFeedSent(feedLog, data.feed); }
   // A room event from another player ({from, type, data}).
   function remoteEvent(e) {
     if (!S || e.from === S.myId) return;
@@ -753,7 +765,7 @@ export function createRoundUI(deps) {
   }
 
   return {
-    start, stop, remoteEvent, feed,
+    start, stop, remoteEvent, remoteSnap, snapSent, feed,
     get P() { return S ? S.P : null; },
     get rng() { return S ? S.rng : null; },
     get started() { return started; },
