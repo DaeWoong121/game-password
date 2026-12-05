@@ -8,6 +8,7 @@ import { INV_MAX, MAX_LV, BARE_ATK, START_GOLD, DESTROY_REFUND_PER_SHARD, RARITY
 import { equippedItem, itemPower, traitOf, strongestItem, effectiveOdds, hitDamage, autoSpeed,
   strike, fitStage } from './logic.js';
 import { rollWeapons, ticketCost } from './gacha.js';
+import { cdNew, cdState, cdDeal, cdOdds, cdConsume, cdClickMult } from './cards.js';
 
 /** @returns {object} P: a fresh player (same for everyone: START_GOLD, bare hands, 1 ticket). */
 export function newPlayer(seed) {
@@ -16,17 +17,17 @@ export function newPlayer(seed) {
     gold: START_GOLD, tickets: 1, pity: 0, ticketsBought: 0,
     inv: [], equip: null, nextUid: 1, bareAt: 0,
     autoLv: 0, autoAcc: 0, stage: 1, maxStage: 1, kills: 0, monster: null,
-    bestLv: 0,
-    stats: { kills: 0, enhances: 0, destroys: 0, pulls: 0, bestRarity: -1 },
+    bestLv: 0, cards: cdNew(),
+    stats: { kills: 0, enhances: 0, destroys: 0, pulls: 0, bestRarity: -1, attacks: 0 },
   };
 }
 
 const MAX_TICK_MS = 60000;
-/** Auto attacks for dt ms of round time. @returns {object[]} events (hit / kill / stage). */
+/** Auto attacks and card deals for dt ms of round time. @returns {object[]} events (hit / kill / stage / deal). */
 export function tickPlayer(P, dt, rng) {
   dt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, MAX_TICK_MS)) : 0;
   P.time += dt;
-  const events = [];
+  const events = cdDeal(P);
   const speed = autoSpeed(P);
   if (speed <= 0) return events;
   P.autoAcc += speed * dt / 1000;
@@ -37,10 +38,10 @@ export function tickPlayer(P, dt, rng) {
   return events;
 }
 
-/** One click / spacebar hit. @returns {{dmg:number, crit:boolean, killed:boolean, gold:number, events:object[]}} */
+/** One click / spacebar hit (halved while confused). @returns {{dmg:number, crit:boolean, killed:boolean, gold:number, events:object[]}} */
 export function clickPlayer(P, rng) {
   const events = [];
-  const r = strike(P, hitDamage(P), rng, events);
+  const r = strike(P, hitDamage(P) * cdClickMult(P), rng, events);
   r.events = events;
   return r;
 }
@@ -54,7 +55,13 @@ function reequipStrongest(P, now) {
   return best;
 }
 
-/** Enhance the equipped weapon.
+/** Odds of the next enhance on the equipped weapon: traits, then pending cards (cards.js cdOdds). */
+export function battleOdds(P) {
+  const it = equippedItem(P);
+  return cdOdds(P, effectiveOdds(P), it ? it.lv : 0).odds;
+}
+
+/** Enhance the equipped weapon (uses up pending curse / hammer / blessing, see cdOdds).
  * @returns {{ok:boolean, result:'success'|'down'|'destroy'|'max'|'nogold'|'noweapon', lv:number, events:object[]}}
  * events: {type:'enhance', result:'success'|'down', id, from, lv} or
  *         {type:'destroy', id, lv, refund, equipped:{id,lv}|null}. */
@@ -66,7 +73,8 @@ export function enhance(P, rng, now = P.time) {
   if (!(P.gold >= cost)) return { ok: false, result: 'nogold', lv: item.lv, events: [] };
   P.gold -= cost;
   P.stats.enhances++;
-  const { success, destroy } = effectiveOdds(P);
+  const { odds: { success, destroy }, use } = cdOdds(P, effectiveOdds(P), item.lv);
+  cdConsume(P, use);
   const r = rng(), from = item.lv;
   if (r < success || r < 1 - destroy) {
     const result = r < success ? 'success' : 'down';

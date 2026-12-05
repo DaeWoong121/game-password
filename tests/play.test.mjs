@@ -56,10 +56,10 @@ test('results rank snapshots; a player without a snapshot is bare-handed and las
 
 test('highlights pick the best player per stat', () => {
   const h = plHighlights([
-    { nickname: 'a', bestLv: 7, destroys: 0, pulls: 3 },
-    { nickname: 'b', bestLv: 9, destroys: 2, pulls: 1 },
+    { nickname: 'a', bestLv: 7, destroys: 0, pulls: 3, attacks: 4 },
+    { nickname: 'b', bestLv: 9, destroys: 2, pulls: 1, attacks: 1 },
   ]);
-  assert.deepEqual(h.map((x) => [x.label, x.nickname]), [['최고 강화', 'b'], ['최다 파괴', 'b'], ['최다 뽑기', 'a']]);
+  assert.deepEqual(h.map((x) => [x.label, x.nickname]), [['최고 강화', 'b'], ['최다 파괴', 'b'], ['최다 방해', 'a']]);
 });
 
 test('feed lines and what is shared', () => {

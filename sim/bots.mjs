@@ -4,8 +4,13 @@
 // Bots: 잘함 (skilled: 18 clicks/s, rational choices every 0.25 s) and
 //       대충 (casual: ~4 clicks/s, random choices every 1-2.5 s).
 // Scenarios (5-minute rounds): 4-player FFA (2 skilled + 2 casual) and 1v1 skilled vs casual.
+// Cards (src/cards.js): every bot gets the same 45 s deal. 잘함 plays them sensibly (shield while
+// leading, blessing right before a risky enhance, curse / hammer / confusion on the leader,
+// theft on the richest unshielded player); 대충 plays a random card on a random player now and then.
+// Card events are delivered at once through the same applyCard / applyPay as the game.
 import { newPlayer, tickPlayer, clickPlayer, enhance, pull, buyTickets, sell, equip, buyAuto,
   weaponScore, rankPlayers } from '../src/battle.js';
+import { CARDS, playCard, applyCard, applyPay, cdShielded } from '../src/cards.js';
 import { enhanceCost, autoCost, enhanceOdds, MAX_LV } from '../src/balance.js';
 import { ticketCost } from '../src/gacha.js';
 import { itemPower, equippedItem, strongestItem } from '../src/logic.js';
@@ -38,8 +43,61 @@ function sellJunk(P, keep) {
   for (const it of spares.slice(keep)) sell(P, it.uid);
 }
 
+// Card play. One card per decision at most; returns nothing. CARD_STATS counts what happened.
+const CARD_STATS = { played: 0, blocked: 0, stolen: 0 };
+let evSeq = 0;
+function send(b, play, bots) {
+  CARD_STATS.played++;
+  const d = play.event.data;
+  if (d.target == null) return;
+  const T = bots[d.target];
+  const r = applyCard(T.P, { id: 'e' + evSeq++, from: b.id, type: 'card', data: d }, T.id);
+  if (r.status === 'blocked') CARD_STATS.blocked++;
+  if (r.reply && r.reply.type === 'pay') {
+    CARD_STATS.stolen += r.reply.data.amount;
+    applyPay(b.P, { id: 'e' + evSeq++, from: T.id, type: 'pay', data: r.reply.data }, b.id);
+  }
+}
+function cardsSkilled(b, bots) {
+  const P = b.P, hand = P.cards.hand;
+  if (!hand.length) return;
+  const others = bots.filter((o) => o !== b);
+  const open = others.filter((o) => !cdShielded(o.P));
+  const leader = (list) => list.reduce((a, o) => (!a || weaponScore(o.P) > weaponScore(a.P) ? o : a), null);
+  const me = weaponScore(P), leading = others.every((o) => weaponScore(o.P) < me);
+  const it = equippedItem(P);
+  for (let i = 0; i < hand.length; i++) {
+    const c = hand[i].card;
+    let target = null;
+    if (c === 'shield') { if (!leading || cdShielded(P)) continue; }
+    else if (c === 'bless') { if (!it || it.lv < 8 || P.cards.bless > 0 || P.gold < enhanceCost(it.lv)) continue; }
+    else if (c === 'thief') {
+      const rich = open.reduce((a, o) => (!a || o.P.gold > a.P.gold ? o : a), null);
+      if (!rich || rich.P.gold < 2000) continue;
+      target = rich.id;
+    } else {
+      const l = leader(open);
+      if (!l || weaponScore(l.P) < me * 0.5) continue; // not worth it on someone far behind
+      target = l.id;
+    }
+    const play = playCard(P, i, target);
+    if (play.ok) send(b, play, bots);
+    return;
+  }
+}
+function cardsCasual(b, bots) {
+  const P = b.P, hand = P.cards.hand;
+  if (!hand.length || b.brain() > 0.35) return;
+  const i = Math.floor(b.brain() * hand.length);
+  const others = bots.filter((o) => o !== b);
+  const t = CARDS[hand[i].card].kind === 'attack' ? others[Math.floor(b.brain() * others.length)].id : null;
+  const play = playCard(P, i, t);
+  if (play.ok) send(b, play, bots);
+}
+
 function actSkilled(b, ctx) {
   const P = b.P;
+  cardsSkilled(b, ctx.others);
   if (P.tickets > 0) pull(P, P.tickets >= 10 ? 10 : 1, b.rng);
   const best = strongestItem(P);
   if (best && best.uid !== P.equip) equip(P, best.uid);
@@ -57,8 +115,10 @@ function actSkilled(b, ctx) {
   }
 }
 
-function actCasual(b) {
-  const P = b.P, r = b.brain();
+function actCasual(b, bots) {
+  const P = b.P;
+  cardsCasual(b, bots);
+  const r = b.brain();
   if (P.tickets > 0 && b.brain() < 0.7) pull(P, 1, b.rng);
   if (r < 0.6) enhance(P, b.rng);
   else if (r < 0.72) buyTickets(P, 1);
@@ -79,7 +139,7 @@ export function runRound(kinds, seed, durMs = 300000, probeMs = 120000) {
       tickPlayer(P, STEP, b.rng);
       if (P.time >= b.nextAct) {
         if (b.kind === 'skilled') { actSkilled(b, { remaining: durMs - P.time, others: bots }); b.nextAct += 250; }
-        else { actCasual(b); b.nextAct += 1000 + 1500 * b.brain(); }
+        else { actCasual(b, bots); b.nextAct += 1000 + 1500 * b.brain(); }
       }
     }
     if (at2 === null && t + STEP >= probeMs) at2 = rankPlayers(bots.map((b) => ({ id: b.id, ...snap(b.P) })));
@@ -116,6 +176,7 @@ export function measure(games = 1000) {
     win += a.rank < c.rank ? 1 : a.rank === c.rank ? 0.5 : 0;
   }
   for (const k in extra) extra[k] /= bestN;
+  extra.cards = { ...CARD_STATS };
   return {
     leaderAt2: leaderWins / leaderGames, skilledWin: win / games, avgBest: bestSum / bestN,
     bestSkilled: byKind.skilled[0] / byKind.skilled[1], bestCasual: byKind.casual[0] / byKind.casual[1], extra,
@@ -137,6 +198,8 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()
   let fail = false;
   for (const [name, v, t, f] of rows) { const ok = inRange(v, t); fail ||= !ok; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}: ${f(v)}`); }
   console.log(`      (최고 강화: 잘함 +${m.bestSkilled.toFixed(2)}, 대충 +${m.bestCasual.toFixed(2)}; 1인 평균 강화 시도 ${m.extra.enhances.toFixed(0)}, 파괴 ${m.extra.destroys.toFixed(1)}, 뽑기 ${m.extra.pulls.toFixed(1)}, 스테이지 ${m.extra.stage.toFixed(1)}, 자동 Lv ${m.extra.autoLv.toFixed(1)}, 종료 시 강화 +${m.extra.finalLv.toFixed(1)})`);
+  const cs = m.extra.cards;
+  console.log(`      (카드: 사용 ${cs.played}장, 방패에 막힘 ${cs.blocked}장, 도둑 총 ${cs.stolen}G — 두 시나리오 합계)`);
   console.log(`      ${games} seeds per scenario, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   process.exit(fail ? 1 : 0);
 }

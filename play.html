@@ -140,6 +140,34 @@ body.final #timer { color: var(--bad); animation: blink .5s steps(2) infinite; }
 .pcard .st { font: 600 11px var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pcard .st b { color: var(--text); }
 
+/* ---- cards */
+#handBox { flex: none; }
+#hand { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.hcard { position: relative; height: 58px; padding: 5px 6px; text-align: left; background: #1a1220; color: var(--text); border: 0; cursor: pointer;
+  box-shadow: inset 0 0 0 2px var(--cc, #3a2e3a), inset 0 -4px 0 rgba(0,0,0,.35); font: inherit; display: flex; flex-direction: column; gap: 3px; overflow: hidden; min-width: 0; }
+.hcard b { font-size: 13px; font-weight: 900; color: var(--cc); text-shadow: 1px 1px 0 #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hcard span { font-size: 10px; line-height: 1.25; color: #d8c8c0; word-break: keep-all; }
+.hcard.atk { box-shadow: inset 0 0 0 2px var(--cc, #3a2e3a), inset 0 4px 0 #e8423a, inset 0 -4px 0 rgba(0,0,0,.35); padding-top: 7px; }
+.hcard.def { box-shadow: inset 0 0 0 2px var(--cc, #3a2e3a), inset 0 4px 0 #4ac45a, inset 0 -4px 0 rgba(0,0,0,.35); padding-top: 7px; }
+.hcard:hover:not(:disabled) { filter: brightness(1.2); }
+.hcard.aim { box-shadow: inset 0 0 0 3px #fff, inset 0 4px 0 #e8423a; animation: blink .5s steps(2) infinite; }
+.hcard:disabled { opacity: .45; cursor: default; }
+.hcard.empty { background: #0b080c; box-shadow: inset 0 0 0 2px #2a2029; cursor: default; align-items: center; justify-content: center; }
+.hcard.empty span { font-size: 11px; }
+#cardFx { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; min-height: 18px; }
+#cardFx em { font: 800 11px var(--ui); font-style: normal; padding: 1px 6px; background: #0b080c; box-shadow: inset 0 0 0 1px currentColor; }
+body.aiming .pcard.tgt { cursor: crosshair; box-shadow: inset 0 0 0 2px #ff5a4a; animation: blink .6s steps(2) infinite; }
+body.aiming .pcard:not(.tgt) { opacity: .35; }
+.pcard .shd { color: #7cf08a; font-weight: 900; }
+#hitBig { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); display: none; flex-direction: column; align-items: center; gap: 4px;
+  padding: 14px 28px 16px; background: rgba(10,6,12,.86); box-shadow: 0 0 0 3px #000, 0 0 0 6px var(--hc, #e8423a); line-height: 1.15; pointer-events: none; text-align: center; z-index: 5; min-width: 46%; }
+#hitBig.show { display: flex; animation: hitIn .45s steps(4); }
+#hitBig small { font: 800 15px var(--ui); color: #fff; }
+#hitBig b { font: 900 64px var(--ui); color: var(--hc); text-shadow: 4px 4px 0 #000; }
+#hitBig span { font: 800 16px var(--ui); color: #ffe6c0; text-shadow: 2px 2px 0 #000; }
+#hitBig.mini b { font-size: 40px; }
+@keyframes hitIn { 0% { transform: translate(-50%, -50%) scale(1.5); } 60% { transform: translate(-50%, -50%) scale(.92); } 100% { transform: translate(-50%, -50%) scale(1); } }
+
 .swordName { font-size: 17px; font-weight: 900; line-height: 1.2; text-shadow: 2px 2px 0 #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .swordName .plus { font-family: var(--mono); margin-right: 5px; }
 .subl { color: var(--dim); font-size: 12px; display: flex; gap: 10px; white-space: nowrap; overflow: hidden; }
@@ -241,7 +269,7 @@ body.final #finalFrame { display: block; }
   </header>
   <div id="rmain">
     <div id="rleft">
-      <div id="viewBox"><canvas id="view" width="480" height="270"></canvas><div id="countdown"><b></b><span>같은 순간에 시작해요</span></div><div id="judging">시간 종료!<br>판정 중…</div></div>
+      <div id="viewBox"><canvas id="view" width="480" height="270"></canvas><div id="countdown"><b></b><span>같은 순간에 시작해요</span></div><div id="judging">시간 종료!<br>판정 중…</div><div id="hitBig"><small></small><b></b><span></span></div></div>
       <div id="rpanels">
         <div class="panel" id="pEnh">
           <div class="cardTitle">강화 <span class="r" id="enhAtk"></span></div>
@@ -272,6 +300,7 @@ body.final #finalFrame { display: block; }
     </div>
     <aside id="rside">
       <div class="panel" id="cards"><div class="cardTitle">실시간 순위 <span class="r">공격력 기준</span></div></div>
+      <div class="panel" id="handBox"><div class="cardTitle">카드 <span class="r" id="handNext"></span></div><div id="hand"></div><div id="cardFx"></div></div>
       <div class="panel" id="feedBox"><div class="cardTitle">알림</div><div id="feed"></div></div>
     </aside>
   </div>
@@ -643,12 +672,202 @@ function ticketCost(P, n) {
   return n === 10 ? Math.round(sum * (1 - PACK_DISCOUNT)) : sum;
 }
 
+// ---- cards.js ----
+// Interference cards (spec §5.3): the card list, the per-player deck, dealing, playing a card
+// and applying a received one. Pure functions over the battle player P (P.cards), node-testable.
+// Trust model (spec §5.7): the attacker only sends {cid, card, target}; the TARGET applies the
+// effect to its own P. 도둑: the target takes 15% of its own gold and sends it back as a `pay`
+// event that the attacker adds once. Every application is idempotent by the card id (cid) kept
+// in P.cards.seen, so a room replay or a refresh restore never applies a card twice.
+// Top-level names are cd*/CD_* plus the public CARDS / playCard / applyCard / applyPay (R3).
+
+const CD_DEAL_MS = 45000; // one card per player every 45 s of round time
+const CD_HAND_MAX = 3; // a card dealt to a full hand is lost
+const CD_SHIELD_MS = 30000;
+const CD_CONFUSE_MS = 10000;
+const CD_CONFUSE_MULT = 0.5; // click damage while confused
+const CD_CURSE_ADD = 0.20; // destroy chance +20%p on the next attempt
+const CD_HAMMER_MIN = 0.10; // hammer: drop -> destroy, destroy x2 but at least +10%p
+const CD_THEFT = 0.15;
+const CD_BLESS_CAP_LV = 20; // from +20 a blessing only adds CD_BLESS_ADD
+const CD_BLESS_ADD = 0.30;
+const CD_SEEN_MAX = 200;
+
+// kind: 'attack' (played on someone else, the target applies it) or 'self' (applied at once).
+// modes: which room modes deal it (Task 7 adds the team-only 수호 with modes ['team']).
+// weight: share of the deck. short: hand-card text, desc: tooltip, hit: what the target is told.
+const CARDS = {
+  curse: { id: 'curse', name: '저주', kind: 'attack', weight: 20, modes: ['solo', 'team'], color: '#c08aff',
+    short: '다음 강화 파괴 +20%p', desc: '대상의 다음 강화 파괴 확률 +20%p', hit: '다음 강화 파괴 확률 +20%p' },
+  thief: { id: 'thief', name: '도둑', kind: 'attack', weight: 18, modes: ['solo', 'team'], color: '#ffd23a',
+    short: '골드 15% 훔치기', desc: '대상 골드의 15%를 훔쳐요', hit: '골드 15%를 빼앗겼어요' },
+  confuse: { id: 'confuse', name: '혼란', kind: 'attack', weight: 16, modes: ['solo', 'team'], color: '#6ad8ff',
+    short: '10초 클릭 피해 절반', desc: '대상의 클릭 피해 10초간 절반', hit: '10초간 클릭 피해 절반' },
+  hammer: { id: 'hammer', name: '망치 고장', kind: 'attack', weight: 14, modes: ['solo', 'team'], color: '#ff8a3a',
+    short: '다음 실패 시 파괴 (확률 2배)', desc: '대상의 다음 강화: 하락 대신 파괴 (파괴 확률 2배)', hit: '다음 강화 실패 시 하락 대신 파괴 위험 (파괴 확률 2배)' },
+  shield: { id: 'shield', name: '방패', kind: 'self', weight: 16, modes: ['solo', 'team'], color: '#7cf08a',
+    short: '30초 공격 카드 무효', desc: '30초간 내가 받는 공격 카드 무효' },
+  bless: { id: 'bless', name: '축복', kind: 'self', weight: 16, modes: ['solo', 'team'], color: '#fff2a0',
+    short: '다음 강화 확정 성공', desc: '내 다음 강화 확정 성공 (+20부터는 성공률 +30%p)' },
+};
+
+/** Card ids dealt in a room mode. @returns {string[]} */
+function cdCardsFor(mode = 'solo') {
+  return Object.keys(CARDS).filter((id) => CARDS[id].modes.includes(mode));
+}
+
+/** Card state of P, created on first use (saves from before cards still load). */
+function cdState(P) {
+  if (!P.cards) P.cards = cdNew();
+  if (P.stats && P.stats.attacks == null) P.stats.attacks = 0;
+  return P.cards;
+}
+function cdNew(mode = 'solo') {
+  return { mode, hand: [], dealt: 0, played: 0, seen: [], curse: 0, hammer: 0, bless: 0, shieldUntil: 0, confuseUntil: 0 };
+}
+
+// k-th card of the deck of a player seed (P.seed = room seed + player id): a hash, no rng state,
+// so the hand is the same after a refresh and nobody's deck depends on their actions.
+function cdDeckCard(seed, k, mode = 'solo') {
+  let h = Math.imul((seed >>> 0) ^ 0x5BD1E995, 0x9E3779B1) ^ Math.imul(k + 1, 0x85EBCA77);
+  h = Math.imul(h ^ (h >>> 16), 0x7FEB352D);
+  h = Math.imul(h ^ (h >>> 15), 0x846CA68B);
+  const u = ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  const ids = cdCardsFor(mode);
+  const total = ids.reduce((a, id) => a + CARDS[id].weight, 0);
+  let x = u * total;
+  for (const id of ids) { x -= CARDS[id].weight; if (x < 0) return id; }
+  return ids[ids.length - 1];
+}
+
+/** Deal every card due by P.time. @returns {{type:'deal', card, lost:boolean}[]} */
+function cdDeal(P) {
+  const c = cdState(P);
+  const events = [];
+  const due = Math.floor(P.time / CD_DEAL_MS);
+  while (c.dealt < due) {
+    const card = cdDeckCard(P.seed, c.dealt, c.mode);
+    const lost = c.hand.length >= CD_HAND_MAX;
+    if (!lost) c.hand.push({ k: c.dealt, card });
+    c.dealt++;
+    events.push({ type: 'deal', card, lost });
+  }
+  return events;
+}
+/** ms of round time until the next card. */
+function cdNextDealIn(P) { return (cdState(P).dealt + 1) * CD_DEAL_MS - P.time; }
+
+function cdShielded(P) { return cdState(P).shieldUntil > P.time; }
+function cdConfused(P) { return cdState(P).confuseUntil > P.time; }
+function cdClickMult(P) { return cdConfused(P) ? CD_CONFUSE_MULT : 1; }
+
+/** Odds of the next enhance with pending curse / hammer / blessing.
+ * - 저주: destroy +20%p, taken from the drop chance first, then from success.
+ * - 망치 고장 (only on an attempt that can drop): min(drop, max(destroy, 10%p)) of the drop chance
+ *   becomes destroy, i.e. destroy x2 (at least +10%p); otherwise it waits for such an attempt.
+ * - 축복 (only on an attempt that is not already sure): below +20 a sure success (beats curse
+ *   and hammer); from +20 success +30%p, taken from drop first, then destroy.
+ * @returns {{odds:{success,down,destroy}, use:{curse,hammer,bless}}} use = what the attempt uses up */
+function cdOdds(P, o, lv = 0) {
+  const c = cdState(P);
+  let { success, down, destroy } = o;
+  const use = { curse: false, hammer: false, bless: false };
+  if (c.curse > 0) {
+    const add = Math.min(CD_CURSE_ADD, 1 - destroy);
+    const fromDown = Math.min(down, add);
+    down -= fromDown; success -= add - fromDown; destroy += add;
+    use.curse = true;
+  }
+  if (c.hammer > 0 && down > 0) {
+    const extra = Math.min(down, Math.max(destroy, CD_HAMMER_MIN));
+    down -= extra; destroy += extra;
+    use.hammer = true;
+  }
+  if (c.bless > 0 && success < 1) {
+    use.bless = true;
+    if (lv < CD_BLESS_CAP_LV) { success = 1; down = 0; destroy = 0; }
+    else {
+      success = Math.min(1, success + CD_BLESS_ADD);
+      let over = success + down + destroy - 1;
+      const d = Math.min(down, Math.max(0, over)); down -= d; over -= d;
+      if (over > 0) destroy -= over;
+    }
+  }
+  return { odds: { success, down: Math.max(0, down), destroy: Math.max(0, destroy) }, use };
+}
+function cdConsume(P, use) {
+  const c = cdState(P);
+  for (const k of ['curse', 'hammer', 'bless']) if (use[k] && c[k] > 0) c[k]--;
+}
+
+/** Play hand card `index`. Attack cards need a target id (another player); self cards apply now.
+ * @returns {{ok:true, card, event:{type:'card', data:{cid, card, target}}} | {ok:false, reason:'card'|'target'}}
+ * Send event with room.sendEvent(event.type, event.data). */
+function playCard(P, index, targetId) {
+  const c = cdState(P);
+  const h = c.hand[index];
+  if (!h || !CARDS[h.card]) return { ok: false, reason: 'card' };
+  const def = CARDS[h.card];
+  if (def.kind === 'attack' && (targetId == null || targetId === '')) return { ok: false, reason: 'target' };
+  c.hand.splice(index, 1);
+  const cid = `${(P.seed >>> 0).toString(36)}.${c.played++}`;
+  if (def.kind === 'attack') P.stats.attacks++;
+  else if (h.card === 'shield') c.shieldUntil = Math.max(c.shieldUntil, P.time) + CD_SHIELD_MS;
+  else if (h.card === 'bless') c.bless++;
+  return { ok: true, card: h.card, event: { type: 'card', data: { cid, card: h.card, target: def.kind === 'attack' ? targetId : null } } };
+}
+
+function cdRemember(c, key) {
+  if (c.seen.includes(key)) return false;
+  c.seen.push(key);
+  if (c.seen.length > CD_SEEN_MAX) c.seen.splice(0, c.seen.length - CD_SEEN_MAX);
+  return true;
+}
+
+/** Apply a received room event {id, from, type:'card', data:{cid, card, target}} to my P.
+ * @returns {{status:'applied'|'blocked'|'dup'|'ignored', card?, amount?, reply:{type,data}|null, payEvent?}}
+ * reply (send it with room.sendEvent): 'pay' {ref, to, by, card, amount} for a theft,
+ * 'cardres' {ref, to, by, card, blocked:true} when my shield blocked it. */
+function applyCard(P, ev, myId) {
+  const d = (ev && ev.data) || {};
+  const def = CARDS[d.card];
+  if (!def || def.kind !== 'attack') return { status: 'ignored', reply: null };
+  if (myId != null && d.target !== myId) return { status: 'ignored', reply: null };
+  const c = cdState(P);
+  const key = String(d.cid || ev.id);
+  if (!cdRemember(c, key)) return { status: 'dup', card: d.card, reply: null };
+  const base = { ref: key, to: ev.from, by: myId ?? d.target, card: d.card };
+  if (cdShielded(P)) return { status: 'blocked', card: d.card, reply: { type: 'cardres', data: { ...base, blocked: true } } };
+  if (d.card === 'curse') c.curse++;
+  else if (d.card === 'hammer') c.hammer++;
+  else if (d.card === 'confuse') c.confuseUntil = Math.max(c.confuseUntil, P.time) + CD_CONFUSE_MS;
+  else if (d.card === 'thief') {
+    const amount = Math.max(0, Math.floor(P.gold * CD_THEFT));
+    P.gold -= amount;
+    const reply = { type: 'pay', data: { ...base, amount } };
+    return { status: 'applied', card: d.card, amount, reply, payEvent: reply };
+  }
+  return { status: 'applied', card: d.card, reply: null };
+}
+
+/** Attacker side of a theft: add a `pay` event {ref, to, amount} once. @returns {{status:'applied'|'dup'|'ignored', amount?}} */
+function applyPay(P, ev, myId) {
+  const d = (ev && ev.data) || {};
+  if (myId != null && d.to !== myId) return { status: 'ignored' };
+  const amount = Number(d.amount);
+  if (!(amount >= 0) || !Number.isFinite(amount)) return { status: 'ignored' };
+  if (!cdRemember(cdState(P), 'pay:' + String(d.ref || ev.id))) return { status: 'dup' };
+  P.gold += amount;
+  return { status: 'applied', amount };
+}
+
 // ---- battle.js ----
 // Battle rules engine: one round's player state P and every action on it.
 // P is a plain JSON-serializable object (saved to localStorage on refresh). Time is the round's
 // elapsed ms: tickPlayer advances P.time by dt and the other actions stamp P.time (or the
 // `now` they are given), never the wall clock, so a seeded rng gives the same round every time.
 // Events ({ type, ... }) feed the UI's feed: hit, kill, stage, enhance, destroy, pull, sell.
+
 
 
 
@@ -660,17 +879,17 @@ function newPlayer(seed) {
     gold: START_GOLD, tickets: 1, pity: 0, ticketsBought: 0,
     inv: [], equip: null, nextUid: 1, bareAt: 0,
     autoLv: 0, autoAcc: 0, stage: 1, maxStage: 1, kills: 0, monster: null,
-    bestLv: 0,
-    stats: { kills: 0, enhances: 0, destroys: 0, pulls: 0, bestRarity: -1 },
+    bestLv: 0, cards: cdNew(),
+    stats: { kills: 0, enhances: 0, destroys: 0, pulls: 0, bestRarity: -1, attacks: 0 },
   };
 }
 
 const MAX_TICK_MS = 60000;
-/** Auto attacks for dt ms of round time. @returns {object[]} events (hit / kill / stage). */
+/** Auto attacks and card deals for dt ms of round time. @returns {object[]} events (hit / kill / stage / deal). */
 function tickPlayer(P, dt, rng) {
   dt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, MAX_TICK_MS)) : 0;
   P.time += dt;
-  const events = [];
+  const events = cdDeal(P);
   const speed = autoSpeed(P);
   if (speed <= 0) return events;
   P.autoAcc += speed * dt / 1000;
@@ -681,10 +900,10 @@ function tickPlayer(P, dt, rng) {
   return events;
 }
 
-/** One click / spacebar hit. @returns {{dmg:number, crit:boolean, killed:boolean, gold:number, events:object[]}} */
+/** One click / spacebar hit (halved while confused). @returns {{dmg:number, crit:boolean, killed:boolean, gold:number, events:object[]}} */
 function clickPlayer(P, rng) {
   const events = [];
-  const r = strike(P, hitDamage(P), rng, events);
+  const r = strike(P, hitDamage(P) * cdClickMult(P), rng, events);
   r.events = events;
   return r;
 }
@@ -698,7 +917,13 @@ function reequipStrongest(P, now) {
   return best;
 }
 
-/** Enhance the equipped weapon.
+/** Odds of the next enhance on the equipped weapon: traits, then pending cards (cards.js cdOdds). */
+function battleOdds(P) {
+  const it = equippedItem(P);
+  return cdOdds(P, effectiveOdds(P), it ? it.lv : 0).odds;
+}
+
+/** Enhance the equipped weapon (uses up pending curse / hammer / blessing, see cdOdds).
  * @returns {{ok:boolean, result:'success'|'down'|'destroy'|'max'|'nogold'|'noweapon', lv:number, events:object[]}}
  * events: {type:'enhance', result:'success'|'down', id, from, lv} or
  *         {type:'destroy', id, lv, refund, equipped:{id,lv}|null}. */
@@ -710,7 +935,8 @@ function enhance(P, rng, now = P.time) {
   if (!(P.gold >= cost)) return { ok: false, result: 'nogold', lv: item.lv, events: [] };
   P.gold -= cost;
   P.stats.enhances++;
-  const { success, destroy } = effectiveOdds(P);
+  const { odds: { success, destroy }, use } = cdOdds(P, effectiveOdds(P), item.lv);
+  cdConsume(P, use);
   const r = rng(), from = item.lv;
   if (r < success || r < 1 - destroy) {
     const result = r < success ? 'success' : 'down';
@@ -1968,6 +2194,7 @@ function mountLogin(container, opts) {
 
 
 
+
 // Each player's rng seed comes from the room seed and the player's id (nobody can predict
 // another player's pulls from their own).
 // playerId is the room's id ('p1', 'p2', ...), hashed as a string (FNV-1a).
@@ -1986,14 +2213,15 @@ function plAdvance(P, rng, elapsed) {
   const dt = elapsed - P.time;
   if (!(dt > 0)) return [];
   const events = tickPlayer(P, dt, rng);
-  if (P.time < elapsed) P.time = elapsed;
+  if (P.time < elapsed) { P.time = elapsed; events.push(...cdDeal(P)); }
   return events;
 }
 
 // What the room sees of P: battle.snapshot plus the numbers the result highlights need.
 function plSnapshot(P) {
+  cdState(P);
   return { ...snapshot(P), bestLv: P.bestLv, destroys: P.stats.destroys, enhances: P.stats.enhances,
-    pulls: P.stats.pulls, kills: P.stats.kills };
+    pulls: P.stats.pulls, kills: P.stats.kills, attacks: P.stats.attacks || 0, shield: cdShielded(P) };
 }
 
 const PL_NEVER = 1e15; // lvReachedAt of a player without a snapshot (JSON has no Infinity)
@@ -2008,7 +2236,7 @@ function plComputeResults(snapshots, players) {
       weapon: s && s.weapon ? { id: s.weapon.id, lv: s.weapon.lv } : null,
       lvReachedAt: s && Number.isFinite(s.lvReachedAt) ? s.lvReachedAt : PL_NEVER,
       gold: s ? s.gold || 0 : 0, bestLv: s ? s.bestLv || 0 : 0, destroys: s ? s.destroys || 0 : 0,
-      enhances: s ? s.enhances || 0 : 0, pulls: s ? s.pulls || 0 : 0,
+      enhances: s ? s.enhances || 0 : 0, pulls: s ? s.pulls || 0 : 0, attacks: s ? s.attacks || 0 : 0,
     };
   });
   const byId = new Map(list.map((x) => [x.id, x]));
@@ -2018,7 +2246,7 @@ function plComputeResults(snapshots, players) {
   });
 }
 
-// Result highlights: 최고 강화 / 최다 파괴 / 최다 뽑기 (방해 cards come in a later milestone).
+// Result highlights (spec §5.4): 최고 강화 / 최다 파괴 / 최다 방해 (attack cards played).
 function plHighlights(results) {
   const best = (key) => {
     let top = null;
@@ -2030,8 +2258,8 @@ function plHighlights(results) {
   if (lv) out.push({ label: '최고 강화', nickname: lv.nickname, value: `+${lv.bestLv}` });
   const ds = best('destroys');
   if (ds) out.push({ label: '최다 파괴', nickname: ds.nickname, value: `${ds.destroys}번` });
-  const pl = best('pulls');
-  if (pl) out.push({ label: '최다 뽑기', nickname: pl.nickname, value: `${pl.pulls}개` });
+  const at = best('attacks');
+  if (at) out.push({ label: '최다 방해', nickname: at.nickname, value: `${at.attacks}번` });
   return out;
 }
 
@@ -2073,6 +2301,24 @@ function plFeedLine(nick, type, data) {
   }
   if (type === 'left') return { text: `${nick} 연결 끊김`, color: '#9c8d88' };
   if (type === 'back') return { text: `${nick} 다시 접속`, color: '#9c8d88' };
+  return null;
+}
+
+// Feed line of a card event seen by anyone. who(id) -> nickname ('나' for me).
+//   card {card, target}   pay {to, by, amount}   cardres {to, by, card, blocked}
+function plCardLine(type, data, fromId, who) {
+  const d = data || {};
+  if (type === 'card') {
+    const c = CARDS[d.card];
+    if (!c) return null;
+    if (d.target == null) return { text: `${who(fromId)} ${c.name} 사용!`, color: c.color };
+    return { text: `${who(fromId)} → ${who(d.target)} ${c.name}!`, color: c.color };
+  }
+  if (type === 'pay') return { text: `${who(d.to)} 도둑: ${who(d.by)}에게서 ${formatNum(d.amount || 0)}G 훔침`, color: CARDS.thief.color };
+  if (type === 'cardres' && d.blocked) {
+    const c = CARDS[d.card];
+    return { text: `${who(d.by)} 방패로 ${who(d.to)}의 ${c ? c.name : '카드'} 막음`, color: CARDS.shield.color };
+  }
   return null;
 }
 
@@ -5443,6 +5689,7 @@ function createLobbyUI(handlers) {
 
 
 
+
 const rd$ = (id) => document.getElementById(id);
 const RD_FEED_MAX = 40;
 const RD_FINAL_MS = 30000;
@@ -5477,6 +5724,12 @@ function rdEl(tag, cls, text) {
   return e;
 }
 const rdPct = (x) => `${Math.round(x * 1000) / 10}%`;
+// Korean particle after a word: rdJosa('저주', '을', '를') -> '저주를'.
+function rdJosa(w, withBatchim, without) {
+  const c = String(w).charCodeAt(String(w).length - 1);
+  const has = c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0;
+  return w + (has ? withBatchim : without);
+}
 
 // Real-time sound schedule of a gacha opening (sword-forge uiRevealSchedule).
 function rdRevealSchedule(results) {
@@ -5496,6 +5749,9 @@ function createRoundUI(deps) {
   let S = null; // { room, round, P, rng, myId, nick }
   let raf = 0, tickTimer = 0, snapForced = 0, started = false, ended = false, lastUi = 0, selUid = null, lastFinal = false;
   let attackClicks = 0, clickHintAt = -Infinity;
+  let aim = null; // hand index of the attack card waiting for a target
+  const cardLog = { played: 0, received: 0, blocked: 0, paid: 0, sentReplies: 0 }; // test hook
+  let hitTimer = 0;
   const clickTimes = [];
   const gachaTimers = [];
   const notes = {};
@@ -5710,7 +5966,7 @@ function createRoundUI(deps) {
       sub.appendChild(rdEl('span', null, R.name));
       for (const t of w.traits) sub.appendChild(rdEl('span', null, TRAIT_LABELS[t.type](t.value)));
     } else sub.appendChild(rdEl('span', null, '뽑기로 무기를 얻으세요'));
-    const o = it && it.lv < MAX_LV ? effectiveOdds(P) : { success: 0, down: 0, destroy: 0 };
+    const o = it && it.lv < MAX_LV ? battleOdds(P) : { success: 0, down: 0, destroy: 0 };
     rd$('barS').style.width = rdPct(o.success); rd$('barD').style.width = rdPct(o.down); rd$('barX').style.width = rdPct(o.destroy);
     rd$('oS').textContent = rdPct(o.success); rd$('oD').textContent = rdPct(o.down); rd$('oX').textContent = rdPct(o.destroy);
     const cost = it && it.lv < MAX_LV ? enhanceCost(it.lv) : 0;
@@ -5763,6 +6019,142 @@ function createRoundUI(deps) {
     rd$('equipBtn').disabled = !act || !sel || sel.uid === P.equip;
     rd$('sellBtn').disabled = !act || !sel || sel.uid === P.equip;
     renderCards();
+    renderHand();
+  }
+
+  // ---- interference cards: hand, targeting, received attacks
+  const nickOf = (id) => {
+    if (S && id === S.myId) return '나';
+    const p = S ? S.room.players.find((x) => x.id === id) : null;
+    return p ? p.nickname : '누군가';
+  };
+  function setAim(i) {
+    aim = i;
+    document.body.classList.toggle('aiming', aim != null);
+    handKey = '';
+    refresh(true);
+  }
+  let handKey = '';
+  function renderHand() {
+    const P = S.P, c = cdState(P), act = canAct();
+    if (aim != null && (!act || !c.hand[aim] || CARDS[c.hand[aim].card].kind !== 'attack')) { aim = null; document.body.classList.remove('aiming'); }
+    rd$('handNext').textContent = aim != null ? '대상을 고르세요 · Esc 취소'
+      : !started || ended ? '' : `다음 카드 ${Math.ceil(Math.max(0, cdNextDealIn(P)) / 1000)}초`;
+    rd$('handNext').style.color = aim != null ? '#ff8a7a' : '';
+    const key = c.hand.map((h) => h.card).join(',') + '|' + aim + '|' + act;
+    if (key !== handKey) {
+      handKey = key;
+      const box = rd$('hand');
+      box.textContent = '';
+      for (let i = 0; i < CD_HAND_MAX; i++) {
+        const h = c.hand[i];
+        if (!h) { const e = rdEl('div', 'hcard empty'); e.appendChild(rdEl('span', null, '빈 칸')); box.appendChild(e); continue; }
+        const d = CARDS[h.card];
+        const b = rdEl('button', 'hcard ' + (d.kind === 'attack' ? 'atk' : 'def') + (aim === i ? ' aim' : ''));
+        b.type = 'button'; b.dataset.i = i; b.dataset.card = h.card; b.disabled = !act;
+        b.style.setProperty('--cc', d.color);
+        b.title = `${d.kind === 'attack' ? '공격 카드 — 대상을 골라요' : '방어 카드 — 바로 사용'}: ${d.desc}`;
+        b.appendChild(rdEl('b', null, d.name));
+        b.appendChild(rdEl('span', null, d.short));
+        box.appendChild(b);
+      }
+    }
+    // my active effects
+    const fx = [];
+    const left = (t) => Math.ceil((t - P.time) / 1000);
+    if (c.shieldUntil > P.time) fx.push(['방패 ' + left(c.shieldUntil) + '초', CARDS.shield.color]);
+    if (c.bless) fx.push(['축복' + (c.bless > 1 ? ' ×' + c.bless : ''), CARDS.bless.color]);
+    if (c.curse) fx.push(['저주' + (c.curse > 1 ? ' ×' + c.curse : ''), CARDS.curse.color]);
+    if (c.hammer) fx.push(['망치 고장' + (c.hammer > 1 ? ' ×' + c.hammer : ''), CARDS.hammer.color]);
+    if (c.confuseUntil > P.time) fx.push(['혼란 ' + left(c.confuseUntil) + '초', CARDS.confuse.color]);
+    const fk = fx.map((x) => x[0]).join(',');
+    const fb = rd$('cardFx');
+    if (fb.dataset.k !== fk) {
+      fb.dataset.k = fk;
+      fb.textContent = '';
+      if (!fx.length) fb.appendChild(rdEl('span', 'c-dim', '45초마다 카드 1장 (최대 3장)')).style.fontSize = '11px';
+      for (const [t, col] of fx) { const e = rdEl('em', null, t); e.style.color = col; fb.appendChild(e); }
+    }
+  }
+  rd$('hand').addEventListener('click', (e) => {
+    const b = e.target.closest('.hcard');
+    if (!b || b.disabled || !b.dataset.card || !canAct()) return;
+    const i = Number(b.dataset.i);
+    if (CARDS[b.dataset.card].kind === 'attack') { setAim(aim === i ? null : i); return; }
+    doCard(i, null);
+  });
+  rd$('cards').addEventListener('click', (e) => {
+    if (aim == null) return;
+    const c = e.target.closest('.pcard.tgt');
+    if (!c) return;
+    doCard(aim, c.dataset.id);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && aim != null) setAim(null); });
+  function doCard(i, target) {
+    if (!canAct()) return;
+    const r = playCard(S.P, i, target);
+    aim = null; document.body.classList.remove('aiming');
+    if (!r.ok) return;
+    cardLog.played++;
+    S.room.sendEvent(r.event.type, r.event.data);
+    feed(plCardLine('card', r.event.data, S.myId, nickOf), true);
+    const d = CARDS[r.card];
+    audio.sfx(d.kind === 'attack' ? 'buy' : 'equip');
+    if (d.kind === 'self') bigHit(d.name + '!', r.card === 'shield' ? '30초간 공격 카드 무효' : d.desc.replace(/^내 /, ''), '', d.color, true);
+    acted();
+  }
+  function bigHit(title, sub, top, color, mini) {
+    const el = rd$('hitBig');
+    el.querySelector('small').textContent = top || '';
+    el.querySelector('b').textContent = title;
+    el.querySelector('span').textContent = sub || '';
+    el.style.setProperty('--hc', color);
+    el.className = 'show' + (mini ? ' mini' : '');
+    void el.offsetWidth; // restart the pop animation
+    clearTimeout(hitTimer);
+    hitTimer = setTimeout(() => { el.className = ''; }, mini ? 1600 : 2600);
+  }
+  // A card-related room event: 'card' (maybe aimed at me), 'pay' / 'cardres' (maybe for me).
+  function cardEvent(e) {
+    const d = e.data || {};
+    if (e.type === 'card') {
+      if (d.target !== S.myId) { feed(plCardLine('card', d, e.from, nickOf), false); return; }
+      const r = applyCard(S.P, e, S.myId);
+      if (r.status === 'dup' || r.status === 'ignored') return;
+      if (r.reply) { S.room.sendEvent(r.reply.type, r.reply.data); cardLog.sentReplies++; }
+      const c = CARDS[d.card], from = nickOf(e.from);
+      if (r.status === 'blocked') {
+        cardLog.blocked++;
+        bigHit('막았다!', `방패가 ${from}의 ${rdJosa(c.name, '을', '를')} 막았어요`, '', CARDS.shield.color, true);
+        feed({ text: `방패로 ${from}의 ${c.name} 막음`, color: CARDS.shield.color }, true);
+        audio.sfx('equip');
+      } else {
+        cardLog.received++;
+        const sub = d.card === 'thief' ? `${formatNum(r.amount)}G를 빼앗겼어요` : c.hit;
+        bigHit(c.name + '!', sub, `${from}의 공격`, c.color);
+        feed({ text: `${from} → 나 ${c.name}! ${sub}`, color: c.color }, true);
+        audio.sfx('down');
+      }
+      acted();
+      return;
+    }
+    if (d.to === S.myId) {
+      if (e.type === 'pay') {
+        const r = applyPay(S.P, e, S.myId);
+        if (r.status !== 'applied') return;
+        cardLog.paid++;
+        bigHit(`+${formatNum(r.amount)}G`, `${nickOf(d.by)}에게서 훔쳤어요`, '도둑 성공', CARDS.thief.color, true);
+        feed({ text: `도둑 성공: ${nickOf(d.by)}에게서 +${formatNum(r.amount)}G`, color: CARDS.thief.color }, true);
+        audio.sfx('sell');
+        acted();
+      } else if (e.type === 'cardres' && d.blocked) {
+        const c = CARDS[d.card];
+        bigHit('막힘', `${nickOf(d.by)}의 방패에 ${rdJosa(c ? c.name : '카드', '이', '가')} 막혔어요`, '', '#9c8d88', true);
+        feed({ text: `${nickOf(d.by)}의 방패에 막힘 (${c ? c.name : '카드'})`, color: '#9c8d88' }, true);
+      }
+      return;
+    }
+    feed(plCardLine(e.type, d, e.from, nickOf), false);
   }
 
   // live ranking cards: everyone's last snapshot (mine is live)
@@ -5780,19 +6172,22 @@ function createRoundUI(deps) {
     const rows = liveRanking();
     const mine = rows.find((r) => r.id === S.myId);
     rd$('myRank').querySelector('b').textContent = mine ? `${mine.rank}/${rows.length}` : '-';
-    const key = JSON.stringify(rows.map((r) => [r.id, r.rank, r.p.online, r.p.nickname, r.s && r.s.weapon, r.s && r.s.score, r.s && Math.round(Math.log10(1 + r.s.gold) * 10), r.s && r.s.stage]));
+    const key = JSON.stringify(rows.map((r) => [r.id, r.rank, r.p.online, r.p.nickname, r.s && r.s.weapon, r.s && r.s.score, r.s && Math.round(Math.log10(1 + r.s.gold) * 10), r.s && r.s.stage, r.s && r.s.shield]));
     if (key === cardsKey) return;
     cardsKey = key;
     const box = rd$('cards');
     for (const c of [...box.querySelectorAll('.pcard')]) c.remove();
     for (const r of rows) {
-      const c = rdEl('div', 'pcard' + (r.id === S.myId ? ' me' : '') + (r.p.online ? '' : ' off'));
+      const c = rdEl('div', 'pcard' + (r.id === S.myId ? ' me' : (r.p.online ? ' tgt' : '')) + (r.p.online ? '' : ' off'));
       c.dataset.nick = r.p.nickname;
+      c.dataset.id = r.id;
       const ic = rdEl('div', 'ic');
       const wid = r.s && r.s.weapon ? r.s.weapon.id : null;
       ic.appendChild(rdWeaponIcon(wid));
       c.appendChild(ic);
-      c.appendChild(rdEl('div', 'nk', r.p.nickname + (r.id === S.myId ? ' (나)' : '') + (r.p.online ? '' : ' · 끊김')));
+      const nk = rdEl('div', 'nk', r.p.nickname + (r.id === S.myId ? ' (나)' : '') + (r.p.online ? '' : ' · 끊김'));
+      if (r.s && r.s.shield) nk.appendChild(rdEl('span', 'shd', ' · 방패'));
+      c.appendChild(nk);
       c.appendChild(rdEl('div', 'rk', `#${r.rank}`));
       const wp = rdEl('div', 'wp');
       const wb = rdEl('b', null, wid ? `+${r.s.weapon.lv} ${plWeaponName(wid)}` : '맨손');
@@ -5817,6 +6212,12 @@ function createRoundUI(deps) {
     if (hn >= round.startAt) {
       if (!started) { started = true; rd$('countdown').classList.remove('show'); audio.sfx('stage'); refresh(true); }
       const evs = plAdvance(P, S.rng, Math.min(hn - round.startAt, round.endAt - round.startAt));
+      for (const ev of evs) {
+        if (ev.type !== 'deal') continue;
+        const d = CARDS[ev.card];
+        feed(ev.lost ? { text: `손패가 가득 차서 ${d.name} 카드를 놓쳤어요`, color: '#9c8d88' } : { text: `카드 획득: ${d.name}`, color: d.color }, true);
+        if (!ev.lost) audio.sfx('ticket');
+      }
       if (evs.length && raf) visual(evs.filter((e) => e.type !== 'hit' || Math.random() < 0.5), 'auto');
       if (hn >= round.endAt && !ended) {
         ended = true;
@@ -5864,7 +6265,9 @@ function createRoundUI(deps) {
   function start(ctx) {
     stop();
     S = ctx;
-    started = false; ended = false; lastFinal = false; selUid = null; lastKey = ''; cardsKey = '';
+    started = false; ended = false; lastFinal = false; selUid = null; lastKey = ''; cardsKey = ''; handKey = ''; aim = null;
+    document.body.classList.remove('aiming');
+    rd$('hitBig').className = '';
     clickTimes.length = 0;
     rd$('feed').textContent = '';
     rd$('judging').classList.remove('show');
@@ -5883,13 +6286,15 @@ function createRoundUI(deps) {
     clearInterval(tickTimer); tickTimer = 0;
     clearGachaSounds();
     while (fx.gachaShown()) fx.gachaSkip();
-    document.body.classList.remove('final');
+    document.body.classList.remove('final', 'aiming');
+    aim = null;
     rd$('countdown').classList.remove('show');
     S = null;
   }
   // A room event from another player ({from, type, data}).
   function remoteEvent(e) {
     if (!S || e.from === S.myId) return;
+    if (e.type === 'card' || e.type === 'pay' || e.type === 'cardres') { cardEvent(e); return; }
     const p = S.room.players.find((x) => x.id === e.from);
     feed(plFeedLine(p ? p.nickname : '누군가', e.type, e.data || {}), false);
   }
@@ -5902,6 +6307,7 @@ function createRoundUI(deps) {
     get ended() { return ended; },
     get attackClicks() { return attackClicks; },
     get snapForced() { return snapForced; },
+    get cardLog() { return { ...cardLog }; },
     gachaShown: () => fx.gachaShown(),
     refresh,
   };
@@ -6181,6 +6587,8 @@ function mnBoot() {
       gachaShown: () => roundUI.gachaShown(),
       score: () => (roundUI.P ? weaponScore(roundUI.P) : null),
       skip(ms) { if (!MN_FAKE) return; mnSkew += Math.round(ms); mnSet('localStorage', 'fake.skew', String(mnSkew)); },
+      get cardLog() { return roundUI.cardLog; },
+      giveCard(card) { if (MN_FAKE && roundUI.P && roundUI.P.cards) { roundUI.P.cards.hand.push({ k: -1, card }); roundUI.refresh(true); } },
       addGold(n) { if (MN_FAKE && roundUI.P) { roundUI.P.gold += n; roundUI.refresh(true); } },
     };
   }

@@ -3,6 +3,7 @@
 // Top-level names are pl*/PL_* (bundling rule R3).
 import { BARE_ATK, RARITIES, RARITY_RANK, weaponById } from './balance.js';
 import { tickPlayer, snapshot, rankPlayers } from './battle.js';
+import { CARDS, cdDeal, cdShielded, cdState } from './cards.js';
 import { formatNum } from './format.js';
 
 // Each player's rng seed comes from the room seed and the player's id (nobody can predict
@@ -23,14 +24,15 @@ export function plAdvance(P, rng, elapsed) {
   const dt = elapsed - P.time;
   if (!(dt > 0)) return [];
   const events = tickPlayer(P, dt, rng);
-  if (P.time < elapsed) P.time = elapsed;
+  if (P.time < elapsed) { P.time = elapsed; events.push(...cdDeal(P)); }
   return events;
 }
 
 // What the room sees of P: battle.snapshot plus the numbers the result highlights need.
 export function plSnapshot(P) {
+  cdState(P);
   return { ...snapshot(P), bestLv: P.bestLv, destroys: P.stats.destroys, enhances: P.stats.enhances,
-    pulls: P.stats.pulls, kills: P.stats.kills };
+    pulls: P.stats.pulls, kills: P.stats.kills, attacks: P.stats.attacks || 0, shield: cdShielded(P) };
 }
 
 const PL_NEVER = 1e15; // lvReachedAt of a player without a snapshot (JSON has no Infinity)
@@ -45,7 +47,7 @@ export function plComputeResults(snapshots, players) {
       weapon: s && s.weapon ? { id: s.weapon.id, lv: s.weapon.lv } : null,
       lvReachedAt: s && Number.isFinite(s.lvReachedAt) ? s.lvReachedAt : PL_NEVER,
       gold: s ? s.gold || 0 : 0, bestLv: s ? s.bestLv || 0 : 0, destroys: s ? s.destroys || 0 : 0,
-      enhances: s ? s.enhances || 0 : 0, pulls: s ? s.pulls || 0 : 0,
+      enhances: s ? s.enhances || 0 : 0, pulls: s ? s.pulls || 0 : 0, attacks: s ? s.attacks || 0 : 0,
     };
   });
   const byId = new Map(list.map((x) => [x.id, x]));
@@ -55,7 +57,7 @@ export function plComputeResults(snapshots, players) {
   });
 }
 
-// Result highlights: 최고 강화 / 최다 파괴 / 최다 뽑기 (방해 cards come in a later milestone).
+// Result highlights (spec §5.4): 최고 강화 / 최다 파괴 / 최다 방해 (attack cards played).
 export function plHighlights(results) {
   const best = (key) => {
     let top = null;
@@ -67,8 +69,8 @@ export function plHighlights(results) {
   if (lv) out.push({ label: '최고 강화', nickname: lv.nickname, value: `+${lv.bestLv}` });
   const ds = best('destroys');
   if (ds) out.push({ label: '최다 파괴', nickname: ds.nickname, value: `${ds.destroys}번` });
-  const pl = best('pulls');
-  if (pl) out.push({ label: '최다 뽑기', nickname: pl.nickname, value: `${pl.pulls}개` });
+  const at = best('attacks');
+  if (at) out.push({ label: '최다 방해', nickname: at.nickname, value: `${at.attacks}번` });
   return out;
 }
 
@@ -110,6 +112,24 @@ export function plFeedLine(nick, type, data) {
   }
   if (type === 'left') return { text: `${nick} 연결 끊김`, color: '#9c8d88' };
   if (type === 'back') return { text: `${nick} 다시 접속`, color: '#9c8d88' };
+  return null;
+}
+
+// Feed line of a card event seen by anyone. who(id) -> nickname ('나' for me).
+//   card {card, target}   pay {to, by, amount}   cardres {to, by, card, blocked}
+export function plCardLine(type, data, fromId, who) {
+  const d = data || {};
+  if (type === 'card') {
+    const c = CARDS[d.card];
+    if (!c) return null;
+    if (d.target == null) return { text: `${who(fromId)} ${c.name} 사용!`, color: c.color };
+    return { text: `${who(fromId)} → ${who(d.target)} ${c.name}!`, color: c.color };
+  }
+  if (type === 'pay') return { text: `${who(d.to)} 도둑: ${who(d.by)}에게서 ${formatNum(d.amount || 0)}G 훔침`, color: CARDS.thief.color };
+  if (type === 'cardres' && d.blocked) {
+    const c = CARDS[d.card];
+    return { text: `${who(d.by)} 방패로 ${who(d.to)}의 ${c ? c.name : '카드'} 막음`, color: CARDS.shield.color };
+  }
   return null;
 }
 

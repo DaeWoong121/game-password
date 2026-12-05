@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const ORDER = ['balance', 'format', 'rng', 'logic', 'gacha', 'battle', 'auth', 'net-fake', 'net-supabase', 'net', 'login-ui',
+export const ORDER = ['balance', 'format', 'rng', 'logic', 'gacha', 'cards', 'battle', 'auth', 'net-fake', 'net-supabase', 'net', 'login-ui',
   'play', 'sprites', 'render', 'audio', 'ui-lobby', 'ui-round', 'ui-result', 'main'];
 
 // Remove import/export syntax from one module's source; declarations stay.

@@ -140,6 +140,34 @@ body.final #timer { color: var(--bad); animation: blink .5s steps(2) infinite; }
 .pcard .st { font: 600 11px var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pcard .st b { color: var(--text); }
 
+/* ---- cards */
+#handBox { flex: none; }
+#hand { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.hcard { position: relative; height: 58px; padding: 5px 6px; text-align: left; background: #1a1220; color: var(--text); border: 0; cursor: pointer;
+  box-shadow: inset 0 0 0 2px var(--cc, #3a2e3a), inset 0 -4px 0 rgba(0,0,0,.35); font: inherit; display: flex; flex-direction: column; gap: 3px; overflow: hidden; min-width: 0; }
+.hcard b { font-size: 13px; font-weight: 900; color: var(--cc); text-shadow: 1px 1px 0 #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hcard span { font-size: 10px; line-height: 1.25; color: #d8c8c0; word-break: keep-all; }
+.hcard.atk { box-shadow: inset 0 0 0 2px var(--cc, #3a2e3a), inset 0 4px 0 #e8423a, inset 0 -4px 0 rgba(0,0,0,.35); padding-top: 7px; }
+.hcard.def { box-shadow: inset 0 0 0 2px var(--cc, #3a2e3a), inset 0 4px 0 #4ac45a, inset 0 -4px 0 rgba(0,0,0,.35); padding-top: 7px; }
+.hcard:hover:not(:disabled) { filter: brightness(1.2); }
+.hcard.aim { box-shadow: inset 0 0 0 3px #fff, inset 0 4px 0 #e8423a; animation: blink .5s steps(2) infinite; }
+.hcard:disabled { opacity: .45; cursor: default; }
+.hcard.empty { background: #0b080c; box-shadow: inset 0 0 0 2px #2a2029; cursor: default; align-items: center; justify-content: center; }
+.hcard.empty span { font-size: 11px; }
+#cardFx { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; min-height: 18px; }
+#cardFx em { font: 800 11px var(--ui); font-style: normal; padding: 1px 6px; background: #0b080c; box-shadow: inset 0 0 0 1px currentColor; }
+body.aiming .pcard.tgt { cursor: crosshair; box-shadow: inset 0 0 0 2px #ff5a4a; animation: blink .6s steps(2) infinite; }
+body.aiming .pcard:not(.tgt) { opacity: .35; }
+.pcard .shd { color: #7cf08a; font-weight: 900; }
+#hitBig { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); display: none; flex-direction: column; align-items: center; gap: 4px;
+  padding: 14px 28px 16px; background: rgba(10,6,12,.86); box-shadow: 0 0 0 3px #000, 0 0 0 6px var(--hc, #e8423a); line-height: 1.15; pointer-events: none; text-align: center; z-index: 5; min-width: 46%; }
+#hitBig.show { display: flex; animation: hitIn .45s steps(4); }
+#hitBig small { font: 800 15px var(--ui); color: #fff; }
+#hitBig b { font: 900 64px var(--ui); color: var(--hc); text-shadow: 4px 4px 0 #000; }
+#hitBig span { font: 800 16px var(--ui); color: #ffe6c0; text-shadow: 2px 2px 0 #000; }
+#hitBig.mini b { font-size: 40px; }
+@keyframes hitIn { 0% { transform: translate(-50%, -50%) scale(1.5); } 60% { transform: translate(-50%, -50%) scale(.92); } 100% { transform: translate(-50%, -50%) scale(1); } }
+
 .swordName { font-size: 17px; font-weight: 900; line-height: 1.2; text-shadow: 2px 2px 0 #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .swordName .plus { font-family: var(--mono); margin-right: 5px; }
 .subl { color: var(--dim); font-size: 12px; display: flex; gap: 10px; white-space: nowrap; overflow: hidden; }
@@ -241,7 +269,7 @@ body.final #finalFrame { display: block; }
   </header>
   <div id="rmain">
     <div id="rleft">
-      <div id="viewBox"><canvas id="view" width="480" height="270"></canvas><div id="countdown"><b></b><span>같은 순간에 시작해요</span></div><div id="judging">시간 종료!<br>판정 중…</div></div>
+      <div id="viewBox"><canvas id="view" width="480" height="270"></canvas><div id="countdown"><b></b><span>같은 순간에 시작해요</span></div><div id="judging">시간 종료!<br>판정 중…</div><div id="hitBig"><small></small><b></b><span></span></div></div>
       <div id="rpanels">
         <div class="panel" id="pEnh">
           <div class="cardTitle">강화 <span class="r" id="enhAtk"></span></div>
@@ -272,6 +300,7 @@ body.final #finalFrame { display: block; }
     </div>
     <aside id="rside">
       <div class="panel" id="cards"><div class="cardTitle">실시간 순위 <span class="r">공격력 기준</span></div></div>
+      <div class="panel" id="handBox"><div class="cardTitle">카드 <span class="r" id="handNext"></span></div><div id="hand"></div><div id="cardFx"></div></div>
       <div class="panel" id="feedBox"><div class="cardTitle">알림</div><div id="feed"></div></div>
     </aside>
   </div>

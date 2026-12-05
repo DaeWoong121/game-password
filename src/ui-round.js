@@ -2,13 +2,14 @@
 // (timer, my rank, gold), live opponent cards and the notification feed.
 // Top-level names are rd*/RD_* (bundling rule R3).
 import { RARITIES, RARITY_RANK, TRAIT_LABELS, BARE_ATK, INV_MAX, MAX_LV, enhanceCost, autoCost, autoRate, sellPrice, weaponById } from './balance.js';
-import { equippedItem, effectiveOdds, spawnMonster, itemPower } from './logic.js';
+import { equippedItem, spawnMonster, itemPower } from './logic.js';
 import { ticketCost } from './gacha.js';
-import { clickPlayer, enhance, pull, buyTickets, sell, equip, buyAuto, weaponScore, rankPlayers } from './battle.js';
+import { clickPlayer, enhance, pull, buyTickets, sell, equip, buyAuto, weaponScore, rankPlayers, battleOdds } from './battle.js';
+import { CARDS, CD_HAND_MAX, playCard, applyCard, applyPay, cdNextDealIn, cdState } from './cards.js';
 import { formatNum } from './format.js';
 import { SPRITES } from './sprites.js';
 import { createRenderer, gachaTimeline, MONSTER_POS, VIEW_W, VIEW_H } from './render.js';
-import { plAdvance, plSnapshot, plShareable, plFeedLine, plClickGate, PL_CLICK_MAX, plClock, plWeaponName, plRarityOf } from './play.js';
+import { plAdvance, plSnapshot, plShareable, plFeedLine, plCardLine, plClickGate, PL_CLICK_MAX, plClock, plWeaponName, plRarityOf } from './play.js';
 
 const rd$ = (id) => document.getElementById(id);
 const RD_FEED_MAX = 40;
@@ -44,6 +45,12 @@ function rdEl(tag, cls, text) {
   return e;
 }
 const rdPct = (x) => `${Math.round(x * 1000) / 10}%`;
+// Korean particle after a word: rdJosa('저주', '을', '를') -> '저주를'.
+function rdJosa(w, withBatchim, without) {
+  const c = String(w).charCodeAt(String(w).length - 1);
+  const has = c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0;
+  return w + (has ? withBatchim : without);
+}
 
 // Real-time sound schedule of a gacha opening (sword-forge uiRevealSchedule).
 function rdRevealSchedule(results) {
@@ -63,6 +70,9 @@ export function createRoundUI(deps) {
   let S = null; // { room, round, P, rng, myId, nick }
   let raf = 0, tickTimer = 0, snapForced = 0, started = false, ended = false, lastUi = 0, selUid = null, lastFinal = false;
   let attackClicks = 0, clickHintAt = -Infinity;
+  let aim = null; // hand index of the attack card waiting for a target
+  const cardLog = { played: 0, received: 0, blocked: 0, paid: 0, sentReplies: 0 }; // test hook
+  let hitTimer = 0;
   const clickTimes = [];
   const gachaTimers = [];
   const notes = {};
@@ -277,7 +287,7 @@ export function createRoundUI(deps) {
       sub.appendChild(rdEl('span', null, R.name));
       for (const t of w.traits) sub.appendChild(rdEl('span', null, TRAIT_LABELS[t.type](t.value)));
     } else sub.appendChild(rdEl('span', null, '뽑기로 무기를 얻으세요'));
-    const o = it && it.lv < MAX_LV ? effectiveOdds(P) : { success: 0, down: 0, destroy: 0 };
+    const o = it && it.lv < MAX_LV ? battleOdds(P) : { success: 0, down: 0, destroy: 0 };
     rd$('barS').style.width = rdPct(o.success); rd$('barD').style.width = rdPct(o.down); rd$('barX').style.width = rdPct(o.destroy);
     rd$('oS').textContent = rdPct(o.success); rd$('oD').textContent = rdPct(o.down); rd$('oX').textContent = rdPct(o.destroy);
     const cost = it && it.lv < MAX_LV ? enhanceCost(it.lv) : 0;
@@ -330,6 +340,142 @@ export function createRoundUI(deps) {
     rd$('equipBtn').disabled = !act || !sel || sel.uid === P.equip;
     rd$('sellBtn').disabled = !act || !sel || sel.uid === P.equip;
     renderCards();
+    renderHand();
+  }
+
+  // ---- interference cards: hand, targeting, received attacks
+  const nickOf = (id) => {
+    if (S && id === S.myId) return '나';
+    const p = S ? S.room.players.find((x) => x.id === id) : null;
+    return p ? p.nickname : '누군가';
+  };
+  function setAim(i) {
+    aim = i;
+    document.body.classList.toggle('aiming', aim != null);
+    handKey = '';
+    refresh(true);
+  }
+  let handKey = '';
+  function renderHand() {
+    const P = S.P, c = cdState(P), act = canAct();
+    if (aim != null && (!act || !c.hand[aim] || CARDS[c.hand[aim].card].kind !== 'attack')) { aim = null; document.body.classList.remove('aiming'); }
+    rd$('handNext').textContent = aim != null ? '대상을 고르세요 · Esc 취소'
+      : !started || ended ? '' : `다음 카드 ${Math.ceil(Math.max(0, cdNextDealIn(P)) / 1000)}초`;
+    rd$('handNext').style.color = aim != null ? '#ff8a7a' : '';
+    const key = c.hand.map((h) => h.card).join(',') + '|' + aim + '|' + act;
+    if (key !== handKey) {
+      handKey = key;
+      const box = rd$('hand');
+      box.textContent = '';
+      for (let i = 0; i < CD_HAND_MAX; i++) {
+        const h = c.hand[i];
+        if (!h) { const e = rdEl('div', 'hcard empty'); e.appendChild(rdEl('span', null, '빈 칸')); box.appendChild(e); continue; }
+        const d = CARDS[h.card];
+        const b = rdEl('button', 'hcard ' + (d.kind === 'attack' ? 'atk' : 'def') + (aim === i ? ' aim' : ''));
+        b.type = 'button'; b.dataset.i = i; b.dataset.card = h.card; b.disabled = !act;
+        b.style.setProperty('--cc', d.color);
+        b.title = `${d.kind === 'attack' ? '공격 카드 — 대상을 골라요' : '방어 카드 — 바로 사용'}: ${d.desc}`;
+        b.appendChild(rdEl('b', null, d.name));
+        b.appendChild(rdEl('span', null, d.short));
+        box.appendChild(b);
+      }
+    }
+    // my active effects
+    const fx = [];
+    const left = (t) => Math.ceil((t - P.time) / 1000);
+    if (c.shieldUntil > P.time) fx.push(['방패 ' + left(c.shieldUntil) + '초', CARDS.shield.color]);
+    if (c.bless) fx.push(['축복' + (c.bless > 1 ? ' ×' + c.bless : ''), CARDS.bless.color]);
+    if (c.curse) fx.push(['저주' + (c.curse > 1 ? ' ×' + c.curse : ''), CARDS.curse.color]);
+    if (c.hammer) fx.push(['망치 고장' + (c.hammer > 1 ? ' ×' + c.hammer : ''), CARDS.hammer.color]);
+    if (c.confuseUntil > P.time) fx.push(['혼란 ' + left(c.confuseUntil) + '초', CARDS.confuse.color]);
+    const fk = fx.map((x) => x[0]).join(',');
+    const fb = rd$('cardFx');
+    if (fb.dataset.k !== fk) {
+      fb.dataset.k = fk;
+      fb.textContent = '';
+      if (!fx.length) fb.appendChild(rdEl('span', 'c-dim', '45초마다 카드 1장 (최대 3장)')).style.fontSize = '11px';
+      for (const [t, col] of fx) { const e = rdEl('em', null, t); e.style.color = col; fb.appendChild(e); }
+    }
+  }
+  rd$('hand').addEventListener('click', (e) => {
+    const b = e.target.closest('.hcard');
+    if (!b || b.disabled || !b.dataset.card || !canAct()) return;
+    const i = Number(b.dataset.i);
+    if (CARDS[b.dataset.card].kind === 'attack') { setAim(aim === i ? null : i); return; }
+    doCard(i, null);
+  });
+  rd$('cards').addEventListener('click', (e) => {
+    if (aim == null) return;
+    const c = e.target.closest('.pcard.tgt');
+    if (!c) return;
+    doCard(aim, c.dataset.id);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && aim != null) setAim(null); });
+  function doCard(i, target) {
+    if (!canAct()) return;
+    const r = playCard(S.P, i, target);
+    aim = null; document.body.classList.remove('aiming');
+    if (!r.ok) return;
+    cardLog.played++;
+    S.room.sendEvent(r.event.type, r.event.data);
+    feed(plCardLine('card', r.event.data, S.myId, nickOf), true);
+    const d = CARDS[r.card];
+    audio.sfx(d.kind === 'attack' ? 'buy' : 'equip');
+    if (d.kind === 'self') bigHit(d.name + '!', r.card === 'shield' ? '30초간 공격 카드 무효' : d.desc.replace(/^내 /, ''), '', d.color, true);
+    acted();
+  }
+  function bigHit(title, sub, top, color, mini) {
+    const el = rd$('hitBig');
+    el.querySelector('small').textContent = top || '';
+    el.querySelector('b').textContent = title;
+    el.querySelector('span').textContent = sub || '';
+    el.style.setProperty('--hc', color);
+    el.className = 'show' + (mini ? ' mini' : '');
+    void el.offsetWidth; // restart the pop animation
+    clearTimeout(hitTimer);
+    hitTimer = setTimeout(() => { el.className = ''; }, mini ? 1600 : 2600);
+  }
+  // A card-related room event: 'card' (maybe aimed at me), 'pay' / 'cardres' (maybe for me).
+  function cardEvent(e) {
+    const d = e.data || {};
+    if (e.type === 'card') {
+      if (d.target !== S.myId) { feed(plCardLine('card', d, e.from, nickOf), false); return; }
+      const r = applyCard(S.P, e, S.myId);
+      if (r.status === 'dup' || r.status === 'ignored') return;
+      if (r.reply) { S.room.sendEvent(r.reply.type, r.reply.data); cardLog.sentReplies++; }
+      const c = CARDS[d.card], from = nickOf(e.from);
+      if (r.status === 'blocked') {
+        cardLog.blocked++;
+        bigHit('막았다!', `방패가 ${from}의 ${rdJosa(c.name, '을', '를')} 막았어요`, '', CARDS.shield.color, true);
+        feed({ text: `방패로 ${from}의 ${c.name} 막음`, color: CARDS.shield.color }, true);
+        audio.sfx('equip');
+      } else {
+        cardLog.received++;
+        const sub = d.card === 'thief' ? `${formatNum(r.amount)}G를 빼앗겼어요` : c.hit;
+        bigHit(c.name + '!', sub, `${from}의 공격`, c.color);
+        feed({ text: `${from} → 나 ${c.name}! ${sub}`, color: c.color }, true);
+        audio.sfx('down');
+      }
+      acted();
+      return;
+    }
+    if (d.to === S.myId) {
+      if (e.type === 'pay') {
+        const r = applyPay(S.P, e, S.myId);
+        if (r.status !== 'applied') return;
+        cardLog.paid++;
+        bigHit(`+${formatNum(r.amount)}G`, `${nickOf(d.by)}에게서 훔쳤어요`, '도둑 성공', CARDS.thief.color, true);
+        feed({ text: `도둑 성공: ${nickOf(d.by)}에게서 +${formatNum(r.amount)}G`, color: CARDS.thief.color }, true);
+        audio.sfx('sell');
+        acted();
+      } else if (e.type === 'cardres' && d.blocked) {
+        const c = CARDS[d.card];
+        bigHit('막힘', `${nickOf(d.by)}의 방패에 ${rdJosa(c ? c.name : '카드', '이', '가')} 막혔어요`, '', '#9c8d88', true);
+        feed({ text: `${nickOf(d.by)}의 방패에 막힘 (${c ? c.name : '카드'})`, color: '#9c8d88' }, true);
+      }
+      return;
+    }
+    feed(plCardLine(e.type, d, e.from, nickOf), false);
   }
 
   // live ranking cards: everyone's last snapshot (mine is live)
@@ -347,19 +493,22 @@ export function createRoundUI(deps) {
     const rows = liveRanking();
     const mine = rows.find((r) => r.id === S.myId);
     rd$('myRank').querySelector('b').textContent = mine ? `${mine.rank}/${rows.length}` : '-';
-    const key = JSON.stringify(rows.map((r) => [r.id, r.rank, r.p.online, r.p.nickname, r.s && r.s.weapon, r.s && r.s.score, r.s && Math.round(Math.log10(1 + r.s.gold) * 10), r.s && r.s.stage]));
+    const key = JSON.stringify(rows.map((r) => [r.id, r.rank, r.p.online, r.p.nickname, r.s && r.s.weapon, r.s && r.s.score, r.s && Math.round(Math.log10(1 + r.s.gold) * 10), r.s && r.s.stage, r.s && r.s.shield]));
     if (key === cardsKey) return;
     cardsKey = key;
     const box = rd$('cards');
     for (const c of [...box.querySelectorAll('.pcard')]) c.remove();
     for (const r of rows) {
-      const c = rdEl('div', 'pcard' + (r.id === S.myId ? ' me' : '') + (r.p.online ? '' : ' off'));
+      const c = rdEl('div', 'pcard' + (r.id === S.myId ? ' me' : (r.p.online ? ' tgt' : '')) + (r.p.online ? '' : ' off'));
       c.dataset.nick = r.p.nickname;
+      c.dataset.id = r.id;
       const ic = rdEl('div', 'ic');
       const wid = r.s && r.s.weapon ? r.s.weapon.id : null;
       ic.appendChild(rdWeaponIcon(wid));
       c.appendChild(ic);
-      c.appendChild(rdEl('div', 'nk', r.p.nickname + (r.id === S.myId ? ' (나)' : '') + (r.p.online ? '' : ' · 끊김')));
+      const nk = rdEl('div', 'nk', r.p.nickname + (r.id === S.myId ? ' (나)' : '') + (r.p.online ? '' : ' · 끊김'));
+      if (r.s && r.s.shield) nk.appendChild(rdEl('span', 'shd', ' · 방패'));
+      c.appendChild(nk);
       c.appendChild(rdEl('div', 'rk', `#${r.rank}`));
       const wp = rdEl('div', 'wp');
       const wb = rdEl('b', null, wid ? `+${r.s.weapon.lv} ${plWeaponName(wid)}` : '맨손');
@@ -384,6 +533,12 @@ export function createRoundUI(deps) {
     if (hn >= round.startAt) {
       if (!started) { started = true; rd$('countdown').classList.remove('show'); audio.sfx('stage'); refresh(true); }
       const evs = plAdvance(P, S.rng, Math.min(hn - round.startAt, round.endAt - round.startAt));
+      for (const ev of evs) {
+        if (ev.type !== 'deal') continue;
+        const d = CARDS[ev.card];
+        feed(ev.lost ? { text: `손패가 가득 차서 ${d.name} 카드를 놓쳤어요`, color: '#9c8d88' } : { text: `카드 획득: ${d.name}`, color: d.color }, true);
+        if (!ev.lost) audio.sfx('ticket');
+      }
       if (evs.length && raf) visual(evs.filter((e) => e.type !== 'hit' || Math.random() < 0.5), 'auto');
       if (hn >= round.endAt && !ended) {
         ended = true;
@@ -431,7 +586,9 @@ export function createRoundUI(deps) {
   function start(ctx) {
     stop();
     S = ctx;
-    started = false; ended = false; lastFinal = false; selUid = null; lastKey = ''; cardsKey = '';
+    started = false; ended = false; lastFinal = false; selUid = null; lastKey = ''; cardsKey = ''; handKey = ''; aim = null;
+    document.body.classList.remove('aiming');
+    rd$('hitBig').className = '';
     clickTimes.length = 0;
     rd$('feed').textContent = '';
     rd$('judging').classList.remove('show');
@@ -450,13 +607,15 @@ export function createRoundUI(deps) {
     clearInterval(tickTimer); tickTimer = 0;
     clearGachaSounds();
     while (fx.gachaShown()) fx.gachaSkip();
-    document.body.classList.remove('final');
+    document.body.classList.remove('final', 'aiming');
+    aim = null;
     rd$('countdown').classList.remove('show');
     S = null;
   }
   // A room event from another player ({from, type, data}).
   function remoteEvent(e) {
     if (!S || e.from === S.myId) return;
+    if (e.type === 'card' || e.type === 'pay' || e.type === 'cardres') { cardEvent(e); return; }
     const p = S.room.players.find((x) => x.id === e.from);
     feed(plFeedLine(p ? p.nickname : '누군가', e.type, e.data || {}), false);
   }
@@ -469,6 +628,7 @@ export function createRoundUI(deps) {
     get ended() { return ended; },
     get attackClicks() { return attackClicks; },
     get snapForced() { return snapForced; },
+    get cardLog() { return { ...cardLog }; },
     gachaShown: () => fx.gachaShown(),
     refresh,
   };

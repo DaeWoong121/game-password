@@ -208,6 +208,8 @@ function mnBoot() {
       gachaShown: () => roundUI.gachaShown(),
       score: () => (roundUI.P ? weaponScore(roundUI.P) : null),
       skip(ms) { if (!MN_FAKE) return; mnSkew += Math.round(ms); mnSet('localStorage', 'fake.skew', String(mnSkew)); },
+      get cardLog() { return roundUI.cardLog; },
+      giveCard(card) { if (MN_FAKE && roundUI.P && roundUI.P.cards) { roundUI.P.cards.hand.push({ k: -1, card }); roundUI.refresh(true); } },
       addGold(n) { if (MN_FAKE && roundUI.P) { roundUI.P.gold += n; roundUI.refresh(true); } },
     };
   }
