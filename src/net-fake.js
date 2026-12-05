@@ -9,17 +9,27 @@ const fakeSleepTimer = (fn, ms) => setTimeout(fn, ms);
 // In-process bus for node tests. Delivery control:
 //   bus.intercept = (msg, target) => [delaysMs]   ([] drops, [0, 50] duplicates, different delays reorder)
 //   bus.onSend = (msg) => {}   bus.log = every message sent   bus.replay(filter) re-sends logged messages
+//   bus.setPresenceFilter((member, viewer) => bool)  hide members from some viewers (presence blip)
 // msg = { type, payload, from(connId), room }.
 export function createMemoryBus() {
   const rooms = new Map(); // room code -> Map(connId -> transport state)
-  const bus = { intercept: null, onSend: null, log: [], transport: fakeMemTransport, replay, rooms };
+  const bus = { intercept: null, onSend: null, presenceFilter: null, log: [], transport: fakeMemTransport, replay, rooms, setPresenceFilter };
+
+  function setPresenceFilter(fn) {
+    bus.presenceFilter = fn || null;
+    for (const code of rooms.keys()) presence(code);
+  }
 
   function presence(code) {
     const m = rooms.get(code);
     if (!m) return;
     const list = [...m.values()].map((t) => ({ ...t.me }));
     for (const t of m.values()) {
-      fakeSleepTimer(() => { if (t.alive) t.presFns.forEach((f) => f(list.map((o) => ({ ...o })))); }, 0);
+      fakeSleepTimer(() => {
+        if (!t.alive) return;
+        const seenBy = bus.presenceFilter ? list.filter((o) => bus.presenceFilter(o, t.me)) : list;
+        t.presFns.forEach((f) => f(seenBy.map((o) => ({ ...o }))));
+      }, 0);
     }
   }
   function deliver(msg) {
@@ -54,7 +64,7 @@ export function createMemoryBus() {
         if (m) { m.delete(t.me.id); if (!m.size) rooms.delete(t.room); }
         presence(t.room);
       },
-      mute() { t.muted = true; }, // dead socket that presence still lists (test hook)
+      mute(on = true) { t.muted = !!on; }, // dead socket that presence still lists (test hook)
       send(type, payload) {
         if (!t.alive) return;
         const msg = { type, payload, from: t.me.id, room: t.room };

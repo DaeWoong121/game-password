@@ -22,7 +22,8 @@ function mk(bus, tabId, extra = {}) {
     transport: bus.transport(),
     opts: {
       tabId, now: () => Date.now() + shift + skew, joinTimeoutMs: 1500, helloRetryMs: 60,
-      probeMs: 80, lobbyGraceMs: 2000, endGraceMs: 30, tickMs: 10, ...extra.opts,
+      probeMs: 80, lobbyGraceMs: 2000, endGraceMs: 30, tickMs: 10,
+      beatMs: 30, heardMs: 200, resyncMs: 30, ...extra.opts,
     },
   };
 }
@@ -143,6 +144,80 @@ test('host leaves mid-round: earliest remaining joiner takes over, endAt kept, e
   assert.equal(ends[0][1].results[0].id, c.me.id);
   await until(() => b.round === null && c.round === null);
 });
+
+async function trio(bus, opts, optsA = {}) {
+  const ca = mk(bus, 'tabA', { opts: { ...opts, ...optsA } });
+  const a = keep(await createRoom(ca.transport, 'A', ca.opts));
+  const b = await guest(bus, a.code, 'B', { opts });
+  const c = await guest(bus, a.code, 'C', { opts });
+  a.setSettings({ minutes: 3 });
+  b.setReady(true); c.setReady(true);
+  await until(() => a.players.every((p) => p.isHost || p.ready));
+  assert.equal(a.start().ok, true);
+  await until(() => b.round && c.round);
+  return { a, b, c, ca };
+}
+const byAtk = (snaps, players) => players.map((p) => ({ id: p.id, atk: (snaps[p.id] || {}).atk || 0 }))
+  .sort((x, y) => y.atk - x.atk || (x.id < y.id ? -1 : 1));
+
+test('host presence blip: interim host commits, returning host reconverges and the round still ends', async () => {
+  const bus = createMemoryBus();
+  const { a, b, c, ca } = await trio(bus, { computeResults: byAtk });
+  const { endAt, seed } = a.round;
+  const aConn = a.me.connId;
+  ca.transport.mute(); // A hears nothing and is not heard...
+  bus.setPresenceFilter((m) => m.id !== aConn); // ...and drops out of presence
+  await until(() => b.isHost && c.hostId === b.me.id);
+  assert.equal(a.isHost, true, 'A still believes it is host');
+  c.setReady(false); c.setReady(true); c.setReady(false); // interim host commits: its rev passes A's
+  await until(() => b.players.find((p) => p.nickname === 'C').ready === false);
+  await sleep(30);
+  ca.transport.mute(false); bus.setPresenceFilter(null); // A is back with the same connection
+  await until(() => !b.isHost && b.hostId === a.me.id && c.hostId === a.me.id);
+  assert.equal(b.round.endAt, endAt); assert.equal(c.round.seed, seed);
+  const ends = { a: [], b: [], c: [] };
+  a.on('end', (e) => ends.a.push(e)); b.on('end', (e) => ends.b.push(e)); c.on('end', (e) => ends.c.push(e));
+  shift += endAt - a.hostNow() + 5; // past endAt for everyone
+  await until(() => ends.a.length && ends.b.length && ends.c.length && !a.round && !b.round && !c.round);
+  await sleep(100);
+  const last = (x) => x[x.length - 1];
+  assert.deepEqual(last(ends.b), last(ends.a));
+  assert.deepEqual(last(ends.c), last(ends.a));
+  assert.deepEqual(b.results, a.results);
+  assert.equal(ends.b.length, 1); assert.equal(ends.c.length, 1);
+  assert.equal(c.players.find((p) => p.nickname === 'C').ready, false); // interim change kept
+});
+
+async function splitBrain(optsA) {
+  const bus = createMemoryBus();
+  const { a, b, c } = await trio(bus, { computeResults: byAtk }, optsA);
+  const { endAt } = a.round;
+  const aConn = a.me.connId; const bConn = b.me.connId;
+  bus.intercept = (m, target) => (m.from === aConn && target.me.id === bConn ? [] : [0]); // A -> B lost
+  bus.setPresenceFilter((m, viewer) => !(m.id === aConn && viewer.id === bConn)); // B cannot see A
+  await until(() => b.isHost);
+  assert.equal(a.isHost, true); assert.equal(c.hostId, a.me.id);
+  a.sendSnapshot({ atk: 100 }); c.sendSnapshot({ atk: 50 }); b.sendSnapshot({ atk: 10 });
+  await until(() => b.snapshots[c.me.id] && a.snapshots[b.me.id] && a.snapshots[c.me.id]);
+  const ends = { a: [], b: [], c: [] };
+  a.on('end', (e) => ends.a.push(e)); b.on('end', (e) => ends.b.push(e)); c.on('end', (e) => ends.c.push(e));
+  shift += endAt - a.hostNow() + 5;
+  await until(() => ends.a.length && ends.b.length && ends.c.length);
+  await sleep(50);
+  assert.equal(ends.b[0].results[0].id, c.me.id, 'B judged without A\'s snapshot');
+  assert.equal(ends.a[0].results[0].id, a.me.id);
+  bus.intercept = null; bus.setPresenceFilter(null); // partition heals
+  await until(() => ends.b.length === 2);
+  await sleep(100);
+  const last = (x) => x[x.length - 1];
+  assert.deepEqual(last(ends.b), last(ends.a)); // 'end' re-emitted with the corrected results
+  assert.deepEqual(last(ends.c), last(ends.a));
+  assert.equal(last(ends.c).results[0].id, a.me.id);
+  assert.equal(ends.a.length, 1);
+  assert.ok(!b.isHost && b.hostId === a.me.id);
+}
+test('split brain: two hosts both end the round; everyone converges on the senior host\'s results', () => splitBrain({}));
+test('split brain, junior host ends first: the senior host keeps its own judgement', () => splitBrain({ endGraceMs: 250 }));
 
 test('duplicate nickname: live connection rejects newcomer; refresh replaces and inherits', async () => {
   const bus = createMemoryBus();

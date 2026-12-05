@@ -4,7 +4,12 @@
 // createRoom/joinRoom (bundling rule R3).
 //
 // Model: the host owns the room state `st` (roster, settings, round, results) and broadcasts it
-// with an increasing `rev`; everyone keeps the latest copy, so whoever takes over as host continues
+// with an increasing `rev` and its author's admission order `by`; everyone keeps the latest copy, so
+// whoever takes over as host continues from it. A state wins if it has a higher rev, or the same rev
+// and a lower `by` (the senior host). Lineages that diverged during a presence blip / split brain
+// reconverge: the host broadcasts a beat {rev, by}; a client whose copy differs asks the host for
+// its state ('need') or sends its own back (resync). A connection counts as live if it is in
+// presence or was heard from within heardMs (so a presence blip does not hand over the host).
 // from it (same seed/startAt/endAt). Host = admitted player with the lowest `order` whose
 // connection is in presence. Times in `round` are "room time": the creator's clock, which every
 // client tracks as now() + clockOffset (the offset is kept on handover, so endAt never moves).
@@ -84,6 +89,9 @@ function netRoom(transport, nickname, opts) {
     lobbyGrace: opts.lobbyGraceMs ?? 10000, // offline players leave the lobby roster after this
     endGrace: opts.endGraceMs ?? 800, // host waits for last snapshots after endAt
     tick: opts.tickMs ?? 250,
+    beat: opts.beatMs ?? 1000, // host beat period
+    heard: opts.heardMs ?? 3000, // a connection heard from this recently counts as live
+    resync: opts.resyncMs ?? 1000, // min gap between lineage repair messages
     ping: opts.pingTimeoutMs ?? 2000,
   };
 
@@ -99,6 +107,10 @@ function netRoom(transport, nickname, opts) {
   let evSeq = 0;
   let startedRound = 0; // last roundNo we emitted 'start' for
   let endedRound = 0; // last roundNo we emitted 'end' for
+  let endKey = ''; // JSON of the last results emitted (an 'end' is re-emitted if they get corrected)
+  let lastBeat = -Infinity;
+  let lastResync = -Infinity;
+  const heard = new Map(); // connId -> Date.now() of its last message
   let presenceWaiter = null;
   let joinWaiter = null;
   let snaps = {};
@@ -123,13 +135,16 @@ function netRoom(transport, nickname, opts) {
   const send = (type, payload) => { if (!closed) transport.send(type, { ...payload, from: connId }); };
   const hostNow = () => now() + offset;
   const sorted = () => [...st.players].sort((a, b) => a.order - b.order);
-  const hostPlayer = () => sorted().find((p) => live.has(p.connId)) || null;
+  const isLive = (c) => c === connId || live.has(c) || Date.now() - (heard.get(c) ?? -Infinity) < T.heard;
+  const hostPlayer = () => sorted().find((p) => isLive(p.connId)) || null;
+  const BY_NONE = 1e9;
+  const better = (a, b) => a.rev > b.rev || (a.rev === b.rev && (a.by ?? BY_NONE) < (b.by ?? BY_NONE));
   const amHost = () => { const h = hostPlayer(); return !!h && h.connId === connId; };
   const view = () => {
     const h = hostPlayer();
     return sorted().map((p) => ({
       id: p.id, nickname: p.nickname, ready: p.ready, team: p.team, connId: p.connId,
-      joinedAt: p.joinedAt, isHost: !!h && h.id === p.id, online: live.has(p.connId),
+      joinedAt: p.joinedAt, isHost: !!h && h.id === p.id, online: isLive(p.connId),
     }));
   };
   const markSeen = (id) => {
@@ -156,21 +171,20 @@ function netRoom(transport, nickname, opts) {
     try { transport.leave(); } catch { /* ignore */ }
   }
 
+  // Liveness also expires with time (heardMs), so every client re-checks the host on a timer.
+  let lastHostId = null;
   function refreshHost() {
-    const me = myId != null && amHost();
-    if (me && !wasHost) {
-      wasHost = true;
-      offlineSince.clear();
-      tickTimer = setInterval(() => { if (!closed) hostTick(); }, T.tick);
-    } else if (!me && wasHost) {
-      wasHost = false;
-      clearInterval(tickTimer);
-      tickTimer = null;
-    }
+    if (myId == null || closed) return;
+    if (!tickTimer) tickTimer = setInterval(() => { if (closed) return; refreshHost(); if (wasHost) hostTick(); }, T.tick);
+    const me = amHost();
+    if (me && !wasHost) { wasHost = true; offlineSince.clear(); } else if (!me && wasHost) wasHost = false;
+    const h = hostPlayer();
+    const hid = h ? h.id : null;
+    if (hid !== lastHostId) { lastHostId = hid; emit('players', view()); }
   }
 
   function applyState(next) {
-    if (!next || next.rev <= st.rev) return false;
+    if (!next || !better(next, st)) return false;
     const prev = st;
     st = netClone(next);
     if (myId != null) {
@@ -182,14 +196,20 @@ function netRoom(transport, nickname, opts) {
       }
     }
     if (JSON.stringify(prev.settings) !== JSON.stringify(st.settings)) emit('settings', { ...st.settings });
+    if (prev.round && !st.round && !(st.results && st.results.roundNo === prev.roundNo)) {
+      startedRound = Math.min(startedRound, st.roundNo); // our round was never accepted by the room
+      emit('abort', { ...prev.round });
+    }
     if (st.round && st.roundNo > startedRound) {
       startedRound = st.roundNo;
       snaps = {};
       lastSnapAt = -Infinity;
       emit('start', { ...st.round });
     }
-    if (!st.round && st.results && st.results.roundNo > endedRound && st.results.roundNo <= startedRound) {
+    const key = st.results ? JSON.stringify(st.results) : '';
+    if (!st.round && st.results && st.results.roundNo >= endedRound && st.results.roundNo <= startedRound && key !== endKey) {
       endedRound = st.results.roundNo;
+      endKey = key; // may fire again for the same round if a senior host's results replace ours
       emit('end', netClone(st.results));
     }
     refreshHost();
@@ -200,13 +220,18 @@ function netRoom(transport, nickname, opts) {
   // Host: apply a new state locally and broadcast it.
   function commit(next) {
     next.rev = st.rev + 1;
+    const mine = st.players.find((p) => p.connId === connId);
+    next.by = mine ? mine.order : BY_NONE;
     applyState(next);
     send('state', { state: next });
   }
 
   function hostTick() {
     if (!amHost()) return;
-    if (st.round && st.roundNo > endedRound && hostNow() >= st.round.endAt + T.endGrace) {
+    if (Date.now() - lastBeat >= T.beat) { lastBeat = Date.now(); send('beat', { rev: st.rev, by: st.by }); }
+    // st.round is cleared when a round ends, so a round still present in the shared state is unjudged
+    // (also after adopting another lineage that never saw our end)
+    if (st.round && hostNow() >= st.round.endAt + T.endGrace) {
       const all = { ...snaps };
       let results = null;
       try { results = opts.computeResults ? opts.computeResults(netClone(all), view()) : null; } catch (e) {
@@ -223,7 +248,7 @@ function netRoom(transport, nickname, opts) {
       const t = now();
       const gone = [];
       for (const p of st.players) {
-        if (live.has(p.connId)) { offlineSince.delete(p.connId); continue; }
+        if (isLive(p.connId)) { offlineSince.delete(p.connId); continue; }
         if (!offlineSince.has(p.connId)) offlineSince.set(p.connId, t);
         else if (t - offlineSince.get(p.connId) >= T.lobbyGrace) gone.push(p.id);
       }
@@ -263,7 +288,7 @@ function netRoom(transport, nickname, opts) {
     const nick = String(p.nickname || '');
     const existing = st.players.find((x) => x.nickname === nick);
     if (existing) {
-      if (!live.has(existing.connId)) { hostAdmit(p, existing); return; }
+      if (!isLive(existing.connId)) { hostAdmit(p, existing); return; }
       // Same tab id while the old connection is still listed: a refresh whose presence has not
       // timed out yet, or a duplicated browser tab. Ask the old page; silence means it is gone.
       if (existing.tabId === p.tabId && existing.connId !== connId) {
@@ -307,6 +332,9 @@ function netRoom(transport, nickname, opts) {
 
   transport.onMessage((type, p) => {
     if (closed || !p || typeof p !== 'object') return;
+    if (typeof p.from === 'string') {
+      if (type === 'bye') heard.delete(p.from); else heard.set(p.from, Date.now());
+    }
     switch (type) {
       case 'hello': if (myId != null && amHost()) hostHello(p); break;
       case 'welcome':
@@ -318,7 +346,23 @@ function netRoom(transport, nickname, opts) {
         }
         break;
       case 'reject': if (p.to === connId && joinWaiter && myId == null) joinWaiter.fail(p.message); break;
-      case 'state': applyState(p.state); break;
+      case 'state':
+        if (p.state && myId != null && amHost() && better(p.state, st) && juniorEnded(p.state)) {
+          // a junior (split-brain) host ended the round we host: keep our judgement / let us judge
+          applyState({ ...netClone(p.state), round: netClone(st.round), results: netClone(st.results) });
+          if (!st.round) commit(netClone(st)); // already judged: rebroadcast ours above theirs
+          break;
+        }
+        if (!applyState(p.state) && p.state && myId != null && !amHost()
+          && p.from === (hostPlayer() || {}).connId && better(st, p.state)) resync();
+        break;
+      case 'beat': { // host lineage check
+        if (myId == null || amHost() || p.from !== (hostPlayer() || {}).connId) break;
+        const theirs = { rev: p.rev, by: p.by };
+        if (better(theirs, st)) { if (gate()) send('need', { to: p.from }); } else if (better(st, theirs)) resync();
+        break;
+      }
+      case 'need': if (p.to === connId && amHost()) send('state', { state: st }); break;
       case 'req': if (myId != null && amHost()) hostRequest(p.from, p.kind, p.value); break;
       case 'ping': if (p.to === connId) send('pong', { to: p.from, nonce: p.nonce, t: hostNow() }); break;
       case 'pong': if (p.to === connId) settle('pong:' + p.nonce, p.t); break;
@@ -355,7 +399,7 @@ function netRoom(transport, nickname, opts) {
     }
     myId = 'p1';
     applyState({
-      ...st, rev: 1, nextId: 2, nextOrder: 1,
+      ...st, rev: 1, by: 0, nextId: 2, nextOrder: 1,
       players: [{ id: 'p1', nickname, ready: false, team: null, connId, tabId, joinedAt: hostNow(), order: 0 }],
     });
   }
@@ -393,6 +437,17 @@ function netRoom(transport, nickname, opts) {
     }
     if (samples.length) offset = netMedian(samples);
   }
+
+  // Incoming state written by a host junior to us that ends the round we are hosting.
+  function juniorEnded(next) {
+    const mine = st.players.find((p) => p.connId === connId);
+    return !!mine && (next.by ?? BY_NONE) > mine.order && st.roundNo > 0 && next.roundNo === st.roundNo
+      && !next.round && !!next.results && next.results.roundNo === st.roundNo;
+  }
+
+  // Lineage repair, rate limited: send our (newer) state so the host adopts it.
+  function gate() { if (Date.now() - lastResync < T.resync) return false; lastResync = Date.now(); return true; }
+  function resync() { if (gate()) send('state', { state: st }); }
 
   // Apply a change: host commits directly, others ask the host.
   function selfChange(kind, value) {
@@ -452,11 +507,11 @@ function netRoom(transport, nickname, opts) {
     start() {
       if (!amHost()) return netFail(NET_MSG.NOT_HOST);
       if (st.round) return netFail(NET_MSG.IN_ROUND);
-      const online = st.players.filter((p) => live.has(p.connId));
+      const online = st.players.filter((p) => isLive(p.connId));
       if (online.length < NET_MIN_PLAYERS) return netFail(NET_MSG.NEED_PLAYERS);
       if (online.some((p) => p.connId !== connId && !p.ready)) return netFail(NET_MSG.NOT_READY);
       const next = netClone(st);
-      next.players = next.players.filter((p) => live.has(p.connId)); // offline lobby members are dropped
+      next.players = next.players.filter((p) => isLive(p.connId)); // offline lobby members are dropped
       const startAt = Math.round(hostNow()) + NET_COUNTDOWN_MS;
       next.round = { seed: Math.floor(random() * 2 ** 31), startAt, endAt: startAt + next.settings.minutes * 60000 };
       next.roundNo = st.roundNo + 1;
@@ -480,7 +535,7 @@ function netRoom(transport, nickname, opts) {
       send('ev', { id, pid: myId, type, data, t: hostNow() });
       return id;
     },
-    leave() { shutdown(); },
+    leave() { if (!closed && myId != null) send('bye', {}); shutdown(); },
   };
   return { api, create, join, shutdown };
 }
