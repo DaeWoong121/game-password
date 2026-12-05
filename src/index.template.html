@@ -1,7 +1,291 @@
 <!doctype html>
 <html lang="ko">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>검 강화 배틀</title></head>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>강화 배틀 로얄</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #0d0a0f; --ink: #141018; --panel: #1c1620; --panel2: #241c28; --edge: #3d2e38; --edge-hi: #5a4450;
+  --text: #eadfd2; --dim: #9c8d88; --faint: #6c5f62;
+  --ember: #ff8a2a; --ember-dk: #b8501a; --gold: #ffd23a; --ok: #7cf08a; --down: #9ab0d0; --bad: #ff5a5a; --cyan: #6ad8ff;
+  --ui: "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", "NanumGothic", "Noto Sans CJK KR", system-ui, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Noto Sans Mono CJK KR", monospace;
+  --notch: polygon(4px 0, calc(100% - 4px) 0, calc(100% - 4px) 2px, calc(100% - 2px) 2px, calc(100% - 2px) 4px, 100% 4px,
+    100% calc(100% - 4px), calc(100% - 2px) calc(100% - 4px), calc(100% - 2px) calc(100% - 2px), calc(100% - 4px) calc(100% - 2px),
+    calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 2px), 2px calc(100% - 2px), 2px calc(100% - 4px), 0 calc(100% - 4px),
+    0 4px, 2px 4px, 2px 2px, 4px 2px);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  background:
+    radial-gradient(ellipse 60% 50% at 20% 100%, rgba(255, 110, 30, 0.10), transparent 70%),
+    repeating-conic-gradient(#110d13 0 25%, #0d0a0f 0 50%) 0 0 / 4px 4px;
+  color: var(--text); font: 14px/1.35 var(--ui);
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+}
+input { user-select: text; -webkit-user-select: text; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.scr { display: none; position: fixed; inset: 0; }
+.scr.show { display: flex; }
+
+.panel {
+  position: relative; background: linear-gradient(var(--panel2), var(--panel)); clip-path: var(--notch);
+  box-shadow: inset 0 0 0 2px var(--edge), inset 0 0 0 4px #120d14, inset 0 2px 0 4px rgba(255,255,255,.04);
+  padding: 10px 12px;
+}
+.cardTitle { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; letter-spacing: .1em; color: var(--ember); margin-bottom: 6px; }
+.cardTitle::before { content: ""; width: 6px; height: 6px; background: var(--ember); box-shadow: 2px 2px 0 var(--ember-dk); flex: none; }
+.cardTitle .r { margin-left: auto; color: var(--dim); font-weight: 600; letter-spacing: 0; }
+
+.btn {
+  font: 800 14px var(--ui); color: #2a1206; cursor: pointer; border: 0; padding: 8px 12px; clip-path: var(--notch);
+  background: linear-gradient(#ffc06a 0 45%, #ff9a3a 45%);
+  box-shadow: inset 0 -4px 0 var(--ember-dk), inset 0 2px 0 #ffe0a8, inset 2px 0 0 #ffcf8a, inset -2px 0 0 #d8702a;
+  transition: filter .08s; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { filter: brightness(1.12); }
+.btn:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 -2px 0 var(--ember-dk), inset 0 2px 0 #ffe0a8; }
+.btn:disabled, .btn.danger:disabled, .btn.pink:disabled, .btn.blue:disabled { cursor: default; color: #7d7078; background: #2e2630; box-shadow: inset 0 -4px 0 #1e1820, inset 0 2px 0 #3e3440; }
+.btn.ghost { color: var(--text); background: #2c232f; box-shadow: inset 0 -3px 0 #1a141c, inset 0 2px 0 #43363f; font-weight: 700; font-size: 12px; padding: 6px 9px; }
+.btn.ghost.on { color: #1b2a12; background: #8ae86a; box-shadow: inset 0 -3px 0 #4a9a3a, inset 0 2px 0 #c8ffb0; }
+.btn.danger { color: #fff; background: #c8322c; box-shadow: inset 0 -3px 0 #7a1a18, inset 0 2px 0 #ff7a6a; }
+.btn.pink { color: #2a0618; background: linear-gradient(#ffb0d8 0 45%, #ff7ab8 45%); box-shadow: inset 0 -4px 0 #a83a72, inset 0 2px 0 #ffd8ec; }
+.btn.blue { color: #061a2a; background: linear-gradient(#a8e4ff 0 45%, #6ac4f0 45%); box-shadow: inset 0 -4px 0 #2a7aa8, inset 0 2px 0 #d8f4ff; }
+.btn .sub { display: block; font: 700 11px var(--mono); opacity: .8; }
+.err { min-height: 18px; margin: 8px 0 0; font-size: 13px; font-weight: 700; color: var(--bad); text-align: center; }
+h1.logo { margin: 0; font-size: 26px; font-weight: 900; letter-spacing: -.02em; color: #ffe6c0;
+  text-shadow: 2px 2px 0 #6a2a0a, 0 0 12px rgba(255,138,42,.45); white-space: nowrap; }
+h1.logo small { display: block; font: 700 10px var(--mono); letter-spacing: .32em; color: var(--ember); text-shadow: none; margin-top: 2px; }
+
+/* ---- lobby / room */
+#scrLobby, #scrRoom, #scrResult { align-items: center; justify-content: center; }
+.lobbyBox { width: min(440px, 94vw); padding: 22px 24px; display: flex; flex-direction: column; gap: 14px; }
+.who { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); }
+.who b { color: var(--text); }
+.who .btn { margin-left: auto; }
+#lbCreate { font-size: 18px; padding: 12px; }
+.joinRow { display: flex; gap: 8px; }
+.codeIn { flex: 1; min-width: 0; padding: 8px 10px; background: #0b080c; color: #fff; border: 0; box-shadow: inset 0 0 0 2px var(--edge-hi);
+  font: 800 20px var(--mono); letter-spacing: .3em; text-transform: uppercase; clip-path: var(--notch); }
+.codeIn:focus { outline: none; box-shadow: inset 0 0 0 2px var(--gold); }
+.help { margin: 0; font-size: 12px; color: var(--dim); line-height: 1.6; }
+.help b { color: var(--gold); }
+.status { font-size: 13px; color: var(--cyan); text-align: center; min-height: 18px; }
+
+.roomBox { width: min(560px, 94vw); padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; }
+.codeRow { display: flex; align-items: center; gap: 12px; }
+.codeRow .lbl { font-size: 12px; color: var(--dim); }
+#roomCode { font: 900 34px var(--mono); letter-spacing: .25em; color: var(--gold); text-shadow: 2px 2px 0 #6a4a0a; }
+.codeRow .btn { margin-left: auto; }
+#roomPlayers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.rp { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #120d14; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; min-width: 0; }
+.rp .nk { font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp .tag { margin-left: auto; font-size: 11px; font-weight: 800; padding: 1px 6px; white-space: nowrap; }
+.rp .tag.host { color: #2a1206; background: var(--gold); }
+.rp .tag.ready { color: #0e2a12; background: var(--ok); }
+.rp .tag.wait { color: var(--dim); background: #2c232f; }
+.rp.me { box-shadow: inset 0 0 0 2px var(--ember); }
+.rp.off { opacity: .45; }
+.rpEmpty { display: flex; align-items: center; justify-content: center; padding: 8px 10px; color: var(--faint); font-size: 12px; box-shadow: inset 0 0 0 2px #241c26; clip-path: var(--notch); }
+.setRow { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); }
+.setRow .lbl { width: 64px; }
+.setRow .val { color: var(--text); font-weight: 800; }
+.roomBtns { display: flex; gap: 8px; }
+.roomBtns .btn.main { flex: 1; font-size: 18px; padding: 12px; }
+
+/* ---- round */
+#scrRound { flex-direction: column; gap: 6px; padding: 6px; }
+#topbar { display: flex; align-items: center; gap: 14px; padding: 6px 12px; height: 38px; flex: none; }
+#topbar h1 { font-size: 16px; font-weight: 900; color: #ffe6c0; text-shadow: 2px 2px 0 #6a2a0a; margin: 0; white-space: nowrap; }
+.tbItem { display: flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--dim); white-space: nowrap; }
+.tbItem b { font: 800 18px var(--mono); color: var(--text); }
+#timer { font: 900 24px var(--mono); color: #fff; min-width: 70px; text-align: center; }
+#myRank b { color: var(--gold); }
+#goldTop b { color: var(--gold); text-shadow: 0 0 8px rgba(255,210,58,.3); }
+#topbar .sp { flex: 1; }
+body.final #timer { color: var(--bad); animation: blink .5s steps(2) infinite; }
+@keyframes blink { 50% { opacity: .55; } }
+#rmain { display: flex; gap: 6px; flex: 1; min-height: 0; justify-content: center; }
+#rleft { display: flex; flex-direction: column; gap: 6px; flex: none; min-height: 0; }
+#viewBox { position: relative; line-height: 0; background: var(--ink); box-shadow: 0 0 0 2px #000, 0 0 0 4px var(--edge); flex: none; align-self: center; }
+#view { display: block; image-rendering: pixelated; touch-action: manipulation; }
+#countdown { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 10px;
+  background: rgba(10,6,12,.6); line-height: 1; pointer-events: none; }
+#countdown.show { display: flex; }
+#countdown b { font: 900 120px var(--mono); color: var(--gold); text-shadow: 6px 6px 0 #6a2a0a; }
+#countdown span { font: 800 18px var(--ui); color: #fff; text-shadow: 2px 2px 0 #000; }
+#rpanels { display: grid; grid-template-columns: 1.05fr 1fr 1.15fr; gap: 6px; flex: 1; min-height: 0; }
+#rpanels .panel { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+#rside { display: flex; flex-direction: column; gap: 6px; flex: 0 1 380px; min-width: 260px; min-height: 0; }
+#cards { flex: none; display: flex; flex-direction: column; gap: 4px; }
+#feedBox { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+#feed { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; font-size: 13px; }
+.fd { font-weight: 700; padding: 3px 6px; background: #120d14; animation: pop .3s steps(3); word-break: keep-all; }
+.fd.mine { box-shadow: inset 2px 0 0 var(--ember); }
+@keyframes pop { 0% { transform: scale(1.06); } 100% { transform: scale(1); } }
+
+.pcard { display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 0 8px; padding: 4px 8px; background: #120d14; clip-path: var(--notch);
+  box-shadow: inset 0 0 0 2px #2a2029; min-width: 0; }
+.pcard.me { box-shadow: inset 0 0 0 2px var(--ember); }
+.pcard.off { opacity: .45; }
+.pcard .ic { grid-row: span 3; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; }
+.pcard .ic img { image-rendering: pixelated; max-width: 36px; max-height: 36px; }
+.pcard .nk { font-weight: 800; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcard .rk { font: 900 16px var(--mono); color: var(--gold); grid-row: 1 / span 3; grid-column: 3; }
+.pcard .wp { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcard .wp b { font-weight: 800; }
+.pcard .st { font: 600 11px var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcard .st b { color: var(--text); }
+
+.swordName { font-size: 17px; font-weight: 900; line-height: 1.2; text-shadow: 2px 2px 0 #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.swordName .plus { font-family: var(--mono); margin-right: 5px; }
+.subl { color: var(--dim); font-size: 12px; display: flex; gap: 10px; white-space: nowrap; overflow: hidden; }
+.subl b { color: var(--text); }
+.oddsBar { display: flex; height: 8px; margin: 6px 0 4px; background: #0b080c; box-shadow: 0 0 0 2px #0b080c; flex: none; }
+.oddsBar i { display: block; height: 100%; }
+#barS { background: repeating-linear-gradient(90deg, #5ad86a 0 6px, #4ac45a 6px 8px); }
+#barD { background: repeating-linear-gradient(90deg, #6a7a98 0 6px, #5a6a88 6px 8px); }
+#barX { background: repeating-linear-gradient(90deg, #e8423a 0 6px, #c8322c 6px 8px); }
+.odds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; font-size: 11px; color: var(--dim); }
+.odds b { font: 700 14px var(--mono); margin-left: 3px; }
+.o-s b { color: var(--ok); } .o-d b { color: var(--down); } .o-x b { color: var(--bad); }
+#enhanceBtn { width: 100%; margin-top: auto; padding: 8px 10px 10px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 17px; }
+#enhanceBtn .cost { font: 700 14px var(--mono); padding: 1px 7px; background: rgba(60,20,0,.18); }
+.msg { height: 17px; margin-top: 4px; font-size: 12px; font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.c-ok { color: var(--ok); } .c-down { color: var(--down); } .c-bad { color: var(--bad); } .c-cyan { color: var(--cyan); } .c-dim { color: var(--dim); } .c-gold { color: var(--gold); }
+.btnGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.btnGrid .btn { padding: 5px 6px 7px; font-size: 13px; }
+#autoBtn { margin-top: 5px; padding: 5px 6px 7px; font-size: 12px; }
+#inv { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; flex: none; }
+.cell { position: relative; height: 40px; background: #0b080c; box-shadow: inset 0 0 0 2px var(--rc, #2a2029); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.cell img { image-rendering: pixelated; max-width: 32px; max-height: 32px; }
+.cell .lv { position: absolute; right: 2px; bottom: 0; font: 800 10px var(--mono); color: #fff; text-shadow: 1px 1px 0 #000; }
+.cell.eq::after { content: "E"; position: absolute; left: 3px; top: 1px; font: 900 10px var(--mono); color: var(--gold); text-shadow: 1px 1px 0 #000; }
+.cell.sel { box-shadow: inset 0 0 0 2px #fff; }
+.cell.empty { cursor: default; opacity: .5; }
+.invRow { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 5px; min-height: 0; }
+#invInfo { flex: 1; min-width: 0; font-size: 11px; color: var(--dim); line-height: 1.3; overflow: hidden; }
+#invInfo b { font-size: 12px; }
+.invRow .btn { padding: 5px 8px 7px; font-size: 12px; }
+
+#finalFrame { position: fixed; inset: 0; pointer-events: none; display: none; box-shadow: inset 0 0 0 6px #e8202a, inset 0 0 40px 10px rgba(255,30,40,.45); animation: blink .6s steps(2) infinite; z-index: 50; }
+body.final #finalFrame { display: block; }
+#judging { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(10,6,12,.55); font: 900 28px var(--ui); color: #fff; text-shadow: 3px 3px 0 #000; line-height: 1.3; pointer-events: none; }
+#judging.show { display: flex; }
+
+/* ---- result */
+.resBox { width: min(640px, 94vw); max-height: calc(100vh - 24px); padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; }
+.resBox h2 { margin: 0; font-size: 24px; font-weight: 900; color: #ffe6c0; text-shadow: 2px 2px 0 #6a2a0a; text-align: center; }
+#resList { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow: hidden; }
+.rrow { display: grid; grid-template-columns: 44px 40px 1fr auto; align-items: center; gap: 10px; padding: 5px 10px; background: #120d14; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; }
+.rrow.me { box-shadow: inset 0 0 0 2px var(--ember); }
+.rrow.first { background: linear-gradient(90deg, #3a2a08, #120d14); box-shadow: inset 0 0 0 2px var(--gold); }
+.rrow .rk { font: 900 22px var(--mono); color: var(--gold); text-align: center; }
+.rrow .ic { display: flex; justify-content: center; }
+.rrow .ic img { image-rendering: pixelated; max-width: 40px; max-height: 40px; }
+.rrow .nk { font-weight: 900; font-size: 15px; }
+.rrow .wp { font-size: 12px; color: var(--dim); }
+.rrow .sc { font: 800 16px var(--mono); color: var(--text); text-align: right; }
+.rrow .sc small { display: block; font: 600 11px var(--ui); color: var(--dim); }
+#resHigh { display: flex; gap: 6px; }
+.hl { flex: 1; padding: 6px 8px; background: #120d14; text-align: center; font-size: 12px; color: var(--dim); clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; }
+.hl b { display: block; font-size: 14px; color: var(--text); }
+.hl i { font-style: normal; color: var(--gold); font-weight: 800; }
+#resNote { font-size: 12px; color: var(--dim); text-align: center; }
+#againBtn { font-size: 18px; padding: 12px; }
+</style>
+</head>
 <body>
+<section id="scrLobby" class="scr">
+  <div class="panel lobbyBox">
+    <h1 class="logo">강화 배틀 로얄<small>SWORD BATTLE ROYALE</small></h1>
+    <div class="who" id="lbWho"><span>접속: <b id="lbNick"></b></span><button class="btn ghost" id="lbLogout" type="button">로그아웃</button></div>
+    <button class="btn" id="lbCreate" type="button">방 만들기</button>
+    <div class="joinRow"><input class="codeIn" id="lbCode" maxlength="4" placeholder="코드" autocomplete="off" spellcheck="false"><button class="btn blue" id="lbJoin" type="button">코드로 입장</button></div>
+    <div class="status" id="lbStatus"></div>
+    <p class="err" id="lbErr"></p>
+    <p class="help">2~8명이 같은 방에서 동시에 시작해요. 사냥으로 골드를 벌고 뽑기·강화로 무기를 키우세요.<br><b>시간이 끝나는 순간 장착한 무기의 공격력</b>이 가장 높은 사람이 승리!</p>
+  </div>
+</section>
+<section id="scrRoom" class="scr">
+  <div class="panel roomBox">
+    <div class="codeRow"><span class="lbl">방 코드</span><span id="roomCode"></span><button class="btn ghost" id="copyCode" type="button">코드 복사</button></div>
+    <div class="cardTitle">참가자 <span class="r" id="roomCount"></span></div>
+    <ul id="roomPlayers"></ul>
+    <div class="setRow"><span class="lbl">모드</span><span class="val">개인전</span></div>
+    <div class="setRow"><span class="lbl">라운드</span>
+      <button class="btn ghost minBtn" data-min="3" type="button">3분</button><button class="btn ghost minBtn" data-min="5" type="button">5분</button><button class="btn ghost minBtn" data-min="7" type="button">7분</button>
+      <span id="roomHostNote" class="c-dim"></span></div>
+    <div class="roomBtns">
+      <button class="btn ghost" id="leaveRoom" type="button">나가기</button>
+      <button class="btn main" id="readyBtn" type="button">준비</button>
+      <button class="btn main" id="startBtn" type="button">시작</button>
+    </div>
+    <p class="err" id="roomErr"></p>
+  </div>
+</section>
+<section id="scrRound" class="scr">
+  <header id="topbar" class="panel">
+    <h1>강화 배틀 로얄</h1>
+    <span class="tbItem">방 <b id="tbCode"></b></span>
+    <span class="sp"></span>
+    <span class="tbItem" id="myRank">내 순위 <b>-</b></span>
+    <span id="timer">-:--</span>
+    <span class="tbItem" id="goldTop">골드 <b>0</b></span>
+    <span class="sp"></span>
+    <button class="btn ghost" id="soundBtn" type="button">소리 끔</button>
+    <button class="btn ghost" id="quitBtn" type="button">나가기</button>
+  </header>
+  <div id="rmain">
+    <div id="rleft">
+      <div id="viewBox"><canvas id="view" width="480" height="270"></canvas><div id="countdown"><b></b><span>같은 순간에 시작해요</span></div><div id="judging">시간 종료!<br>판정 중…</div></div>
+      <div id="rpanels">
+        <div class="panel" id="pEnh">
+          <div class="cardTitle">강화 <span class="r" id="enhAtk"></span></div>
+          <div class="swordName" id="enhName"></div>
+          <div class="subl" id="enhSub"></div>
+          <div class="oddsBar"><i id="barS"></i><i id="barD"></i><i id="barX"></i></div>
+          <div class="odds"><span class="o-s">성공<b id="oS"></b></span><span class="o-d">하락<b id="oD"></b></span><span class="o-x">파괴<b id="oX"></b></span></div>
+          <button class="btn" id="enhanceBtn" type="button">강화 <span class="cost num" id="enhCost"></span></button>
+          <div class="msg" id="enhMsg"></div>
+        </div>
+        <div class="panel" id="pGacha">
+          <div class="cardTitle">뽑기 <span class="r">뽑기권 <b class="num c-gold" id="tickets">0</b>장</span></div>
+          <div class="btnGrid">
+            <button class="btn pink" id="pull1" type="button">1회 뽑기</button>
+            <button class="btn pink" id="pull10" type="button">10+1회 뽑기</button>
+            <button class="btn ghost" id="buy1" type="button">1장 구매<span class="sub" id="buy1c"></span></button>
+            <button class="btn ghost" id="buy10" type="button">10장 구매<span class="sub" id="buy10c"></span></button>
+          </div>
+          <button class="btn ghost" id="autoBtn" type="button"></button>
+          <div class="msg" id="gachaMsg"></div>
+        </div>
+        <div class="panel" id="pInv">
+          <div class="cardTitle">보관함 <span class="r" id="invCount"></span></div>
+          <div id="inv"></div>
+          <div class="invRow"><div id="invInfo"></div><button class="btn ghost" id="equipBtn" type="button">장착</button><button class="btn ghost danger" id="sellBtn" type="button">판매</button></div>
+        </div>
+      </div>
+    </div>
+    <aside id="rside">
+      <div class="panel" id="cards"><div class="cardTitle">실시간 순위 <span class="r">공격력 기준</span></div></div>
+      <div class="panel" id="feedBox"><div class="cardTitle">알림</div><div id="feed"></div></div>
+    </aside>
+  </div>
+</section>
+<section id="scrResult" class="scr">
+  <div class="panel resBox">
+    <h2 id="resTitle">결과</h2>
+    <div id="resList"></div>
+    <div id="resHigh"></div>
+    <div id="resNote"></div>
+    <button class="btn" id="againBtn" type="button">한 판 더</button>
+  </div>
+</section>
+<div id="finalFrame"></div>
 <script type="module">
 /*APP*/
 </script>

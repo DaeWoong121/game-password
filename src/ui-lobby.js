@@ -1,0 +1,117 @@
+// Lobby (create / join by code) and room screens (players, ready, host settings, start).
+// Plain DOM over the markup in index.template.html. Top-level names are lb*/LB_* (bundling).
+import { NET_MAX_PLAYERS, NET_MIN_PLAYERS } from './net.js';
+
+const lb$ = (id) => document.getElementById(id);
+let lbScreenName = '';
+
+// Show one screen: 'lobby' | 'room' | 'round' | 'result'.
+export function lbScreen(name) {
+  lbScreenName = name;
+  for (const [n, id] of [['lobby', 'scrLobby'], ['room', 'scrRoom'], ['round', 'scrRound'], ['result', 'scrResult']]) {
+    lb$(id).classList.toggle('show', n === name);
+  }
+  if (name !== 'round') document.body.classList.remove('final');
+}
+export function lbCurrentScreen() { return lbScreenName; }
+
+function lbEl(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+// handlers: onCreate(), onJoin(code), onLogout(), onReady(bool), onStart(), onMinutes(n), onLeave()
+export function createLobbyUI(handlers) {
+  let busy = false;
+  let room = null;
+
+  const setBusy = (b) => {
+    busy = b;
+    lb$('lbCreate').disabled = b;
+    lb$('lbJoin').disabled = b;
+  };
+  const join = () => { if (!busy) handlers.onJoin(lb$('lbCode').value); };
+  lb$('lbCreate').addEventListener('click', () => { if (!busy) handlers.onCreate(); });
+  lb$('lbJoin').addEventListener('click', join);
+  lb$('lbCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
+  lb$('lbCode').addEventListener('input', (e) => {
+    const v = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+    if (v !== e.target.value) e.target.value = v;
+  });
+  lb$('lbLogout').addEventListener('click', () => handlers.onLogout());
+  lb$('leaveRoom').addEventListener('click', () => handlers.onLeave());
+  lb$('readyBtn').addEventListener('click', () => { const me = room && room.me; if (me) handlers.onReady(!me.ready); });
+  lb$('startBtn').addEventListener('click', () => handlers.onStart());
+  for (const b of document.querySelectorAll('.minBtn')) {
+    b.addEventListener('click', () => handlers.onMinutes(Number(b.dataset.min)));
+  }
+  lb$('copyCode').addEventListener('click', () => {
+    const code = room ? room.code : '';
+    try { navigator.clipboard.writeText(code).then(() => { lb$('copyCode').textContent = '복사됨!'; }, () => {}); } catch { /* ignore */ }
+    setTimeout(() => { lb$('copyCode').textContent = '코드 복사'; }, 1500);
+  });
+
+  function showLobby(nick, opts = {}) {
+    room = null;
+    lb$('lbNick').textContent = nick;
+    lb$('lbErr').textContent = opts.error || '';
+    lb$('lbStatus').textContent = '';
+    setBusy(false);
+    lbScreen('lobby');
+  }
+  function setStatus(text) { lb$('lbStatus').textContent = text || ''; }
+  function setError(text) { lb$('lbErr').textContent = text || ''; }
+
+  function showRoom(r, opts = {}) {
+    room = r;
+    lb$('roomErr').textContent = opts.error || '';
+    lbScreen('room');
+    renderRoom();
+  }
+
+  function renderRoom() {
+    if (!room || lbScreenName !== 'room') return;
+    lb$('roomCode').textContent = room.code;
+    const players = room.players, me = room.me, isHost = room.isHost;
+    const list = lb$('roomPlayers');
+    list.textContent = '';
+    for (const p of players) {
+      const li = lbEl('li', 'rp' + (me && p.id === me.id ? ' me' : '') + (p.online ? '' : ' off'));
+      li.dataset.nick = p.nickname;
+      li.appendChild(lbEl('span', 'nk', p.nickname));
+      if (!p.online) li.appendChild(lbEl('span', 'tag wait', '연결 끊김'));
+      else if (p.isHost) li.appendChild(lbEl('span', 'tag host', '방장'));
+      else li.appendChild(lbEl('span', 'tag ' + (p.ready ? 'ready' : 'wait'), p.ready ? '준비 완료' : '대기 중'));
+      list.appendChild(li);
+    }
+    const slots = Math.min(NET_MAX_PLAYERS, Math.max(4, players.length + (players.length % 2)));
+    for (let i = players.length; i < slots; i++) {
+      list.appendChild(lbEl('li', 'rpEmpty', '빈 자리'));
+    }
+    lb$('roomCount').textContent = `${players.length}/${NET_MAX_PLAYERS}명`;
+    const s = room.settings;
+    for (const b of document.querySelectorAll('.minBtn')) {
+      b.classList.toggle('on', Number(b.dataset.min) === s.minutes);
+      b.disabled = !isHost;
+    }
+    lb$('roomHostNote').textContent = isHost ? '' : '방장이 정해요';
+    const online = players.filter((p) => p.online);
+    const waiting = online.filter((p) => !p.isHost && !p.ready).length;
+    lb$('readyBtn').hidden = isHost;
+    lb$('startBtn').hidden = !isHost;
+    if (isHost) {
+      lb$('startBtn').disabled = online.length < NET_MIN_PLAYERS || waiting > 0;
+      lb$('startBtn').textContent = online.length < NET_MIN_PLAYERS ? `${NET_MIN_PLAYERS}명부터 시작`
+        : waiting ? `준비 대기 (${waiting}명)` : '시작!';
+    } else {
+      const ready = !!(me && me.ready);
+      lb$('readyBtn').textContent = ready ? '준비 취소' : '준비';
+      lb$('readyBtn').classList.toggle('ghost', ready);
+    }
+  }
+  function setRoomError(text) { lb$('roomErr').textContent = text || ''; }
+
+  return { showLobby, setStatus, setError, setBusy, showRoom, renderRoom, setRoomError };
+}

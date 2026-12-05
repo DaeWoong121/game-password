@@ -1,0 +1,145 @@
+// Round-session helpers shared by the screens (pure, node-testable): per-player seeds, time
+// advance, snapshots, the host's results, highlights, feed lines, refresh saves, click gate.
+// Top-level names are pl*/PL_* (bundling rule R3).
+import { BARE_ATK, RARITIES, RARITY_RANK, weaponById } from './balance.js';
+import { tickPlayer, snapshot, rankPlayers } from './battle.js';
+import { formatNum } from './format.js';
+
+// Each player's rng seed comes from the room seed and the player's id (nobody can predict
+// another player's pulls from their own).
+// playerId is the room's id ('p1', 'p2', ...), hashed as a string (FNV-1a).
+export function plPlayerSeed(roomSeed, playerId) {
+  let f = 0x811C9DC5;
+  for (const ch of String(playerId)) f = Math.imul(f ^ ch.codePointAt(0), 0x01000193);
+  let h = (roomSeed >>> 0) ^ Math.imul(f >>> 0, 0x9E3779B1);
+  h = Math.imul(h ^ (h >>> 16), 0x85EBCA6B);
+  h = Math.imul(h ^ (h >>> 13), 0xC2B2AE35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+// Advance P to `elapsed` ms of round time. tickPlayer credits at most 60 s of auto attacks
+// for one gap; after a longer gap (a refresh, a sleeping tab) P.time still jumps to the truth.
+export function plAdvance(P, rng, elapsed) {
+  const dt = elapsed - P.time;
+  if (!(dt > 0)) return [];
+  const events = tickPlayer(P, dt, rng);
+  if (P.time < elapsed) P.time = elapsed;
+  return events;
+}
+
+// What the room sees of P: battle.snapshot plus the numbers the result highlights need.
+export function plSnapshot(P) {
+  return { ...snapshot(P), bestLv: P.bestLv, destroys: P.stats.destroys, enhances: P.stats.enhances,
+    pulls: P.stats.pulls, kills: P.stats.kills };
+}
+
+const PL_NEVER = 1e15; // lvReachedAt of a player without a snapshot (JSON has no Infinity)
+// The host's judgement at endAt: every round member (offline ones by their last snapshot),
+// ranked by battle.rankPlayers. @returns {{id, nickname, rank, score, weapon, gold, bestLv, destroys, enhances, pulls}[]}
+export function plComputeResults(snapshots, players) {
+  const list = (players || []).map((p) => {
+    const s = (snapshots && snapshots[p.id]) || null;
+    return {
+      id: p.id, nickname: p.nickname,
+      score: s && Number.isFinite(s.score) ? s.score : BARE_ATK,
+      weapon: s && s.weapon ? { id: s.weapon.id, lv: s.weapon.lv } : null,
+      lvReachedAt: s && Number.isFinite(s.lvReachedAt) ? s.lvReachedAt : PL_NEVER,
+      gold: s ? s.gold || 0 : 0, bestLv: s ? s.bestLv || 0 : 0, destroys: s ? s.destroys || 0 : 0,
+      enhances: s ? s.enhances || 0 : 0, pulls: s ? s.pulls || 0 : 0,
+    };
+  });
+  const byId = new Map(list.map((x) => [x.id, x]));
+  return rankPlayers(list).map(({ id, rank }) => {
+    const { lvReachedAt, ...rest } = byId.get(id);
+    return { ...rest, rank };
+  });
+}
+
+// Result highlights: 최고 강화 / 최다 파괴 / 최다 뽑기 (방해 cards come in a later milestone).
+export function plHighlights(results) {
+  const best = (key) => {
+    let top = null;
+    for (const r of results || []) if (r[key] > 0 && (!top || r[key] > top[key])) top = r;
+    return top;
+  };
+  const out = [];
+  const lv = best('bestLv');
+  if (lv) out.push({ label: '최고 강화', nickname: lv.nickname, value: `+${lv.bestLv}` });
+  const ds = best('destroys');
+  if (ds) out.push({ label: '최다 파괴', nickname: ds.nickname, value: `${ds.destroys}번` });
+  const pl = best('pulls');
+  if (pl) out.push({ label: '최다 뽑기', nickname: pl.nickname, value: `${pl.pulls}개` });
+  return out;
+}
+
+// Name of a weapon with its rarity ("레어 은빛 검").
+export function plWeaponName(id) {
+  const w = weaponById(id);
+  return w ? w.name : '맨손';
+}
+export function plRarityOf(id) {
+  const w = weaponById(id);
+  return RARITIES[w ? RARITY_RANK[w.rarity] : 0];
+}
+
+// Events worth telling the room (sent with room.sendEvent). One pull action is one event.
+export const PL_SHARE_ENH_LV = 5; // successes from +5 up
+export function plShareable(type, data) {
+  if (type === 'enh') return data.lv >= PL_SHARE_ENH_LV;
+  if (type === 'destroy') return true;
+  if (type === 'pull') return RARITY_RANK[weaponById(data.id) ? weaponById(data.id).rarity : 'common'] >= RARITY_RANK.rare;
+  return false;
+}
+
+// Feed line for an event of player `nick`: {text, color} or null.
+//   enh {lv}  destroy {id, lv}  pull {id, n}  autosell {items:[{id,lv,gold}]}
+export function plFeedLine(nick, type, data) {
+  if (type === 'enh') return { text: `${nick} +${data.lv} 성공!`, color: data.lv >= 15 ? '#ffe84a' : '#7cf08a' };
+  if (type === 'destroy') return { text: `${nick} +${data.lv} ${plWeaponName(data.id)} 파괴…`, color: '#ff6a5a' };
+  if (type === 'pull') {
+    const r = plRarityOf(data.id);
+    return { text: `${nick} ${r.name} ${plWeaponName(data.id)} 뽑음!`, color: r.color };
+  }
+  if (type === 'autosell') {
+    const items = data.items || [];
+    if (!items.length) return null;
+    const gold = items.reduce((a, x) => a + x.gold, 0);
+    const first = `${plWeaponName(items[0].id)}${items[0].lv ? ' +' + items[0].lv : ''}`;
+    const more = items.length > 1 ? ` 외 ${items.length - 1}개` : '';
+    return { text: `보관함이 가득 차서 ${first}${more} 자동 판매 (+${formatNum(gold)}G)`, color: '#c8b8a8' };
+  }
+  if (type === 'left') return { text: `${nick} 연결 끊김`, color: '#9c8d88' };
+  if (type === 'back') return { text: `${nick} 다시 접속`, color: '#9c8d88' };
+  return null;
+}
+
+// ---- refresh recovery: P and the rng state per room / nickname / round seed
+export const PL_SAVE_PREFIX = 'battle.p:';
+export const PL_SAVE_MAX_AGE = 2 * 3600 * 1000;
+export function plSaveKey(code, nick, seed) { return `${PL_SAVE_PREFIX}${code}:${nick}:${seed >>> 0}`; }
+export function plPack(P, rng, now) { return JSON.stringify({ v: 1, P, rng: rng.state >>> 0, at: now }); }
+// @returns {{P, rng:number}|null}
+export function plUnpack(raw) {
+  try {
+    const d = JSON.parse(raw);
+    if (!d || d.v !== 1 || !d.P || !Array.isArray(d.P.inv) || !Number.isFinite(d.rng)) return null;
+    return { P: d.P, rng: d.rng >>> 0, at: d.at || 0 };
+  } catch { return null; }
+}
+
+// ---- anti-autoclicker (sword-forge's uiClickGate): at most PL_CLICK_MAX attacks (clicks and
+// Space together) in any PL_CLICK_WINDOW_MS; refused clicks are not recorded.
+export const PL_CLICK_MAX = 18, PL_CLICK_WINDOW_MS = 1000;
+export function plClickGate(times, now, max = PL_CLICK_MAX, windowMs = PL_CLICK_WINDOW_MS) {
+  if (!Number.isFinite(now)) return false;
+  while (times.length && !(now - times[0] < windowMs)) times.shift();
+  if (times.length >= max) return false;
+  times.push(now);
+  return true;
+}
+
+// "4:59" for ms left (rounded up to the second).
+export function plClock(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}

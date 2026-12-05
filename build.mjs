@@ -1,4 +1,4 @@
-// Single-file build: node build.mjs  ->  dist/index.html
+// Single-file build: node build.mjs  ->  dist/index.html (+ the same file as play.html at the repo root)
 // Concatenates the src modules in dependency order, strips import/export
 // statements and inlines the result into src/index.template.html at /*APP*/.
 // Fails if two modules declare the same top-level name (bundling rule R3).
@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const ORDER = ['balance', 'format', 'rng', 'logic', 'gacha', 'battle', 'auth', 'net-fake', 'net-supabase', 'net', 'login-ui'];
+export const ORDER = ['balance', 'format', 'rng', 'logic', 'gacha', 'battle', 'auth', 'net-fake', 'net-supabase', 'net', 'login-ui',
+  'play', 'sprites', 'render', 'audio', 'ui-lobby', 'ui-round', 'ui-result', 'main'];
 
 // Remove import/export syntax from one module's source; declarations stay.
 export function stripModule(src, file = '?') {
@@ -75,12 +76,13 @@ export function build(root) {
   const html = tpl.replace('/*APP*/', () => code);
   mkdirSync(join(root, 'dist'), { recursive: true });
   writeFileSync(join(root, 'dist', 'index.html'), html);
+  writeFileSync(join(root, 'play.html'), html); // GitHub Pages: the game page (index.html will be the landing page)
   return html.length;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const n = build(fileURLToPath(new URL('.', import.meta.url)));
-    console.log(`dist/index.html written (${(n / 1024).toFixed(1)} KB)`);
+    console.log(`dist/index.html + play.html written (${(n / 1024).toFixed(1)} KB)`);
   } catch (e) { console.error(e.message); process.exit(1); }
 }
