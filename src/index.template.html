@@ -265,6 +265,8 @@ body.final #finalFrame { display: block; }
 .hl i { font-style: normal; color: var(--gold); font-weight: 800; }
 #resNote { font-size: 12px; color: var(--dim); text-align: center; }
 #againBtn { font-size: 18px; padding: 12px; }
+#netBadge { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); display: none; padding: 6px 12px; background: rgba(10,6,12,.9); color: #ffd166; box-shadow: 0 0 0 3px #000, 0 0 0 5px #ffd166; font-size: 13px; pointer-events: none; z-index: 60; }
+#netBadge.show { display: block; }
 </style>
 </head>
 <body>
@@ -361,6 +363,7 @@ body.final #finalFrame { display: block; }
   </div>
 </section>
 <div id="finalFrame"></div>
+<div id="netBadge" role="status">재연결 중…</div>
 <script type="module">
 /*APP*/
 </script>

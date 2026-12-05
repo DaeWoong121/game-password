@@ -38,6 +38,8 @@ function mnRoomOpts() {
   return o;
 }
 const mnSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// "재연결 중…" badge while the realtime channel is down after the join.
+function mnNetBadge(on) { const el = document.getElementById('netBadge'); if (el) el.classList.toggle('show', !!on); }
 
 // Drop refresh saves older than PL_SAVE_MAX_AGE.
 function mnPruneSaves() {
@@ -137,6 +139,7 @@ function mnBoot() {
         if (room) lobby.showRoom(room, { error: '라운드가 취소됐어요 (연결이 엇갈렸어요) — 다시 시작해 주세요' });
       }),
       r.on('event', (e) => roundUI.remoteEvent(e)),
+      r.on('connection', (c) => mnNetBadge(c.reconnecting)),
       r.on('error', (e) => {
         const nick = session.nickname;
         leaveRoom();
@@ -164,6 +167,7 @@ function mnBoot() {
     unsubs = [];
     if (room) room.leave();
     room = null;
+    mnNetBadge(false);
     mnSet('sessionStorage', MN_ROOM_KEY, null);
   }
 

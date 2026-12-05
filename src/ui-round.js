@@ -683,15 +683,17 @@ export function createRoundUI(deps) {
     const fin = started && !ended && left <= RD_FINAL_MS;
     if (fin !== lastFinal) { lastFinal = fin; document.body.classList.toggle('final', fin); }
   }
-  // Snapshot to the room (net throttles to 2/s and trails the newest one); force = send now.
+  // Snapshot to the room (net throttles by room size and trails the newest one); force = send now
+  // (only when the page is being hidden: timers may stall in a background tab).
   function pushSnap(force) {
     if (!S) return;
     if (force) snapForced++;
     S.room.sendSnapshot(plSnapshot(S.P), !!force);
   }
   function tick() { step(); pushSnap(false); }
-  // After an action: redraw the panels and send the new state at once.
-  function acted() { refresh(true); pushSnap(true); }
+  // After an action: redraw the panels; the throttled send delivers the new state within the window
+  // (a forced send per click would blow the realtime message budget when buttons are spammed).
+  function acted() { refresh(true); pushSnap(false); }
   document.addEventListener('visibilitychange', () => { if (S && document.visibilityState === 'hidden') { step(); pushSnap(true); } });
   addEventListener('pagehide', () => { if (S) { step(); pushSnap(true); } });
 

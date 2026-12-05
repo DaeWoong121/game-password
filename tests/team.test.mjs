@@ -124,6 +124,17 @@ test('gift validation: share, target, nothing to send, solo mode', () => {
   assert.equal(ids.size, 8);
 });
 
+test('gift ids mix in the round time: a rolled-back gift counter does not reuse an id', () => {
+  const B = armed(1, 2);
+  B.gold = 1000;
+  const save = JSON.parse(JSON.stringify(B));
+  const first = sendGift(B, 'p3', 0.1).event.data.gid;
+  const R = save; // restored from an older save, a bit later in the round
+  tickPlayer(R, 1500, makeRng(1));
+  const again = sendGift(R, 'p3', 0.1).event.data.gid;
+  assert.notEqual(again, first);
+});
+
 // ---- 수호
 test('수호 is team-only: dealt only in team decks, kind ally', () => {
   assert.equal(CARDS.guard.name, '수호');

@@ -33,7 +33,8 @@ function lgEl(tag, cls, text) {
 }
 
 // mountLogin(container, { title, onAuthed(session) }): shows the form (or goes straight to
-// onAuthed when a stored token is still valid). Returns { destroy() }.
+// onAuthed when a stored token is still valid, or cannot be checked for lack of a server).
+// Returns { destroy() }.
 export function mountLogin(container, opts) {
   lgInjectStyle();
   const { title = '로그인', onAuthed } = opts || {};
@@ -111,10 +112,10 @@ export function mountLogin(container, opts) {
     authMe(saved.token).then((r) => {
       if (dead) return;
       if (r.ok) { finish({ token: saved.token, nickname: r.nickname }); return; }
-      if (r.code === 'BAD_TOKEN') clearSession();
-      showForm();
-      // network trouble: keep the stored session, just show the form with the reason
-      if (r.code !== 'BAD_TOKEN') wrap.querySelector('.lg-err').textContent = r.error;
+      if (r.code === 'BAD_TOKEN') { clearSession(); showForm(); return; }
+      // network / timeout / server trouble: the token may still be fine, so keep the stored
+      // session and go on with it (a real BAD_TOKEN shows up on the next server call)
+      finish(saved);
     });
   } else {
     showForm();

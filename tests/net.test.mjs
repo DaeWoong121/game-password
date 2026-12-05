@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRoom, joinRoom, netMakeCode, NET_CODE_ALPHABET } from '../src/net.js';
+import { createRoom, joinRoom, netMakeCode, netSnapMs, NET_CODE_ALPHABET, NET_SNAP_KEEPALIVE_MS } from '../src/net.js';
 import { createMemoryBus, createBroadcastTransport } from '../src/net-fake.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -129,6 +129,93 @@ test('force sends at once, inside the throttle window', async () => {
   assert.deepEqual(got, [1, 2]);
   await sleep(600);
   assert.deepEqual(got, [1, 2]); // no trailing duplicate
+});
+
+test('snapshot period scales with room size (Supabase 100 msg/s budget)', async () => {
+  assert.deepEqual([2, 4, 5, 6, 7, 8].map(netSnapMs), [500, 500, 800, 800, 1200, 1200]);
+  const bus = createMemoryBus();
+  let fake = 1000000;
+  const now = () => fake;
+  const a = await host(bus, 'A', { opts: { now } });
+  const others = [];
+  for (const n of ['B', 'C', 'D', 'E']) others.push(await guest(bus, a.code, n, { opts: { now } }));
+  await until(() => a.players.length === 5 && others.every((o) => o.players.length === 5));
+  const b = others[0];
+  assert.equal(b.sendSnapshot({ atk: 1 }), true);
+  fake += 600; assert.equal(b.sendSnapshot({ atk: 2 }), false); // 5 players: 800 ms
+  fake += 200; assert.equal(b.sendSnapshot({ atk: 3 }), true);
+  for (const n of ['F', 'G']) others.push(await guest(bus, a.code, n, { opts: { now } }));
+  await until(() => b.players.length === 7);
+  fake += 1000; assert.equal(b.sendSnapshot({ atk: 4 }), false); // 7 players: 1200 ms
+  fake += 200; assert.equal(b.sendSnapshot({ atk: 5 }), true);
+});
+
+test('an unchanged snapshot is not resent (except as a keepalive)', async () => {
+  const bus = createMemoryBus();
+  let fake = 1000000;
+  const now = () => fake;
+  const a = await host(bus, 'A', { opts: { now } });
+  const b = await guest(bus, a.code, 'B', { opts: { now } });
+  const count = () => bus.log.filter((m) => m.type === 'snap').length;
+  assert.equal(b.sendSnapshot({ atk: 1 }), true);
+  fake += 600; assert.equal(b.sendSnapshot({ atk: 1 }), false);
+  fake += 600; assert.equal(b.sendSnapshot({ atk: 1 }, true), false); // even forced
+  assert.equal(count(), 1);
+  fake += 100; assert.equal(b.sendSnapshot({ atk: 2 }), true); // changed: goes out
+  fake += 100; assert.equal(b.sendSnapshot({ atk: 2 }), false); // throttled; the trailing send...
+  await sleep(600);
+  assert.equal(count(), 2); // ...is skipped: nothing changed
+  fake += 600; assert.equal(b.sendSnapshot({ atk: 2 }), false);
+  assert.equal(count(), 2);
+  fake += NET_SNAP_KEEPALIVE_MS; assert.equal(b.sendSnapshot({ atk: 2 }), true); // keepalive
+  assert.equal(count(), 3);
+  await until(() => a.snapshots[b.me.id].atk === 2);
+});
+
+test('host skips its beat while state messages are going out', async () => {
+  const bus = createMemoryBus();
+  const a = await host(bus, 'A');
+  await guest(bus, a.code, 'B');
+  await sleep(100);
+  const beats = () => bus.log.filter((m) => m.type === 'beat').length;
+  const b0 = beats();
+  const end = Date.now() + 250;
+  let v = false;
+  while (Date.now() < end) { a.setReady((v = !v)); await sleep(8); } // a state every ~10 ms
+  assert.ok(beats() - b0 <= 1, 'beats while states flow: ' + (beats() - b0));
+  const b1 = beats();
+  await sleep(200);
+  assert.ok(beats() - b1 >= 3, 'beats resume when idle');
+});
+
+test('all clock pings time out: the ping set is retried once on the next host beat', async () => {
+  const bus = createMemoryBus();
+  const a = await host(bus, 'A');
+  bus.intercept = (m) => (m.type === 'pong' ? [] : [0]);
+  const b = await guest(bus, a.code, 'B', { skew: -5000, opts: { pingTimeoutMs: 40 } });
+  assert.equal(b.clockOffset, 0); // no sample
+  bus.intercept = null;
+  await until(() => Math.abs(b.clockOffset - 5000) < 30);
+  const pings = () => bus.log.filter((m) => m.type === 'ping').length;
+  const p0 = pings();
+  await sleep(200);
+  assert.equal(pings(), p0, 'retried only once');
+});
+
+test('transport status: reconnecting / connected surface as a connection event', async () => {
+  const bus = createMemoryBus();
+  const a = await host(bus, 'A');
+  const c = mk(bus, 'tabB');
+  const b = keep(await joinRoom(c.transport, a.code, 'B', c.opts));
+  const seen = [];
+  b.on('connection', (e) => seen.push(e.reconnecting));
+  assert.equal(b.reconnecting, false);
+  c.transport.status('reconnecting');
+  assert.equal(b.reconnecting, true);
+  c.transport.status('reconnecting'); // repeated status: one event
+  c.transport.status('connected');
+  assert.equal(b.reconnecting, false);
+  assert.deepEqual(seen, [true, false]);
 });
 
 test('host leaves mid-round: earliest remaining joiner takes over, endAt kept, end judged once', async () => {

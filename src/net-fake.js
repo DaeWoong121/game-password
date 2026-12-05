@@ -49,7 +49,7 @@ export function createMemoryBus() {
     for (const msg of bus.log.filter(filter || (() => true))) deliver(msg);
   }
   function fakeMemTransport() {
-    const t = { alive: false, muted: false, room: null, me: null, msgFns: [], presFns: [] };
+    const t = { alive: false, muted: false, room: null, me: null, msgFns: [], presFns: [], statusFns: [] };
     return {
       async join(room, me) {
         t.room = room; t.me = { ...me }; t.alive = true;
@@ -65,6 +65,8 @@ export function createMemoryBus() {
         presence(t.room);
       },
       mute(on = true) { t.muted = !!on; }, // dead socket that presence still lists (test hook)
+      status(s) { t.statusFns.forEach((f) => f(s)); }, // 'reconnecting' | 'connected' (test hook)
+      onStatus(fn) { t.statusFns.push(fn); },
       send(type, payload) {
         if (!t.alive) return;
         const msg = { type, payload, from: t.me.id, room: t.room };

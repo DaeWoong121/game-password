@@ -265,6 +265,8 @@ body.final #finalFrame { display: block; }
 .hl i { font-style: normal; color: var(--gold); font-weight: 800; }
 #resNote { font-size: 12px; color: var(--dim); text-align: center; }
 #againBtn { font-size: 18px; padding: 12px; }
+#netBadge { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); display: none; padding: 6px 12px; background: rgba(10,6,12,.9); color: #ffd166; box-shadow: 0 0 0 3px #000, 0 0 0 5px #ffd166; font-size: 13px; pointer-events: none; z-index: 60; }
+#netBadge.show { display: block; }
 </style>
 </head>
 <body>
@@ -361,6 +363,7 @@ body.final #finalFrame { display: block; }
   </div>
 </section>
 <div id="finalFrame"></div>
+<div id="netBadge" role="status">재연결 중…</div>
 <script type="module">
 // ---- balance.js ----
 // Balance tables for 강화 배틀 로얄, cut down from sword-forge's balance.js.
@@ -872,7 +875,9 @@ function playCard(P, index, targetId) {
   const aimed = def.kind === 'attack' || def.kind === 'ally';
   if (aimed && (targetId == null || targetId === '')) return { ok: false, reason: 'target' };
   c.hand.splice(index, 1);
-  const cid = `${(P.seed >>> 0).toString(36)}.${c.played++}`;
+  // the hand entry's deal number k keeps the id unique even if a crash rollback (refresh save
+  // older than the last play) rewinds `played`: the replayed play is a different card
+  const cid = `${(P.seed >>> 0).toString(36)}.${h.k}.${c.played++}`;
   if (def.kind === 'attack') P.stats.attacks++;
   else if (h.card === 'shield') c.shieldUntil = Math.max(c.shieldUntil, P.time) + CD_SHIELD_MS;
   else if (h.card === 'bless') c.bless++;
@@ -944,7 +949,7 @@ function sendGift(P, toId, share) {
   if (!(amount >= 1)) return { ok: false, reason: 'gold' };
   P.gold -= amount;
   c.giftAt = P.time;
-  const gid = `${(P.seed >>> 0).toString(36)}.g${c.gifts++}`;
+  const gid = `${(P.seed >>> 0).toString(36)}.g${Math.floor(P.time)}.${c.gifts++}`; // P.time: see playCard's cid
   c.gifted += amount;
   return { ok: true, amount, event: { type: 'gift', data: { gid, to: toId, amount } } };
 }
@@ -1403,7 +1408,7 @@ function createMemoryBus() {
     for (const msg of bus.log.filter(filter || (() => true))) deliver(msg);
   }
   function fakeMemTransport() {
-    const t = { alive: false, muted: false, room: null, me: null, msgFns: [], presFns: [] };
+    const t = { alive: false, muted: false, room: null, me: null, msgFns: [], presFns: [], statusFns: [] };
     return {
       async join(room, me) {
         t.room = room; t.me = { ...me }; t.alive = true;
@@ -1419,6 +1424,8 @@ function createMemoryBus() {
         presence(t.room);
       },
       mute(on = true) { t.muted = !!on; }, // dead socket that presence still lists (test hook)
+      status(s) { t.statusFns.forEach((f) => f(s)); }, // 'reconnecting' | 'connected' (test hook)
+      onStatus(fn) { t.statusFns.push(fn); },
       send(type, payload) {
         if (!t.alive) return;
         const msg = { type, payload, from: t.me.id, room: t.room };
@@ -1502,10 +1509,12 @@ function createBroadcastTransport(opts = {}) {
 // ---- net-supabase.js ----
 // Supabase Realtime transport (same interface as net-fake.js): channel `room:{CODE}`,
 // presence keyed by connection id, broadcast with self:false. Not unit-tested (no network here).
+// onStatus(fn): after the join, 'reconnecting' when the channel errors / times out / closes and
+// 'connected' once it is SUBSCRIBED again (supabase-js rejoins by itself; we re-track presence).
 // Top-level names are sb*/SB_* (bundling rule R3).
 
 
-const SB_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+const SB_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm';
 const SB_NET_ERROR = '서버에 연결할 수 없어요';
 const SB_JOIN_TIMEOUT_MS = 10000;
 let sbClientPromise = null;
@@ -1527,6 +1536,7 @@ function sbClient() {
 function createSupabaseTransport() {
   const msgFns = [];
   const presFns = [];
+  const statusFns = [];
   let client = null;
   let ch = null;
 
@@ -1553,22 +1563,34 @@ function createSupabaseTransport() {
       });
       ch.on('presence', { event: 'sync' }, emitPresence);
       const current = ch;
+      const meta = { nickname: me.nickname, tabId: me.tabId, joinedAt: me.joinedAt };
+      const status = (s) => statusFns.forEach((f) => { try { f(s); } catch { /* ignore */ } });
+      let joined = false;
       await new Promise((res, rej) => {
         let settled = false;
         const finish = (err) => { if (settled) return; settled = true; clearTimeout(timer); if (err) rej(err); else res(); };
         const timer = setTimeout(() => finish(new Error(SB_NET_ERROR)), SB_JOIN_TIMEOUT_MS);
-        current.subscribe(async (status) => {
-          if (status === 'SUBSCRIBED') {
+        current.subscribe(async (s) => {
+          if (joined) { // after the join: report trouble / recovery (ignore our own leave)
+            if (ch !== current) return;
+            if (s === 'SUBSCRIBED') {
+              status('connected');
+              Promise.resolve().then(() => current.track(meta)).catch(() => { /* presence resyncs later */ });
+            } else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED') status('reconnecting');
+            return;
+          }
+          if (s === 'SUBSCRIBED') {
             try {
-              await current.track({ nickname: me.nickname, tabId: me.tabId, joinedAt: me.joinedAt });
+              await current.track(meta);
+              joined = true;
               finish();
             } catch { finish(new Error(SB_NET_ERROR)); }
-          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          } else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED') {
             finish(new Error(SB_NET_ERROR));
           }
         });
       }).catch((e) => {
-        try { client.removeChannel(current); } catch { /* ignore */ }
+        try { Promise.resolve(client.removeChannel(current)).catch(() => {}); } catch { /* ignore */ }
         if (ch === current) ch = null;
         throw e;
       });
@@ -1577,8 +1599,8 @@ function createSupabaseTransport() {
       if (!ch) return;
       const c = ch;
       ch = null;
-      try { c.untrack(); } catch { /* ignore */ }
-      try { client.removeChannel(c); } catch { /* ignore */ }
+      try { Promise.resolve(c.untrack()).catch(() => {}); } catch { /* ignore */ }
+      try { Promise.resolve(client.removeChannel(c)).catch(() => {}); } catch { /* ignore */ }
     },
     send(type, payload) {
       if (!ch) return;
@@ -1587,6 +1609,7 @@ function createSupabaseTransport() {
     },
     onMessage(fn) { msgFns.push(fn); },
     onPresence(fn) { presFns.push(fn); },
+    onStatus(fn) { statusFns.push(fn); },
   };
 }
 
@@ -1611,7 +1634,15 @@ function createSupabaseTransport() {
 const NET_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // A-Z without I and O (no digits)
 const NET_MIN_PLAYERS = 2;
 const NET_MAX_PLAYERS = 8;
-const NET_SNAPSHOT_MS = 500; // 2 snapshots per second
+const NET_SNAPSHOT_MS = 500; // 2 snapshots per second (rooms of up to 4)
+const NET_SNAP_KEEPALIVE_MS = 5000; // an unchanged snapshot is still resent this often
+// Snapshot period by room size: Supabase's free plan allows 100 messages/s per project, counting
+// every delivery (1 send to n players = n messages), so bigger rooms send less often.
+function netSnapMs(players) {
+  if (players <= 4) return NET_SNAPSHOT_MS;
+  if (players <= 6) return 800;
+  return 1200;
+}
 const NET_COUNTDOWN_MS = 3000;
 const NET_ROUND_MINUTES = [3, 5, 7];
 const NET_SEEN_MAX = 5000;
@@ -1699,6 +1730,9 @@ function netRoom(transport, nickname, opts) {
   let tickTimer = null;
   let lastSnapAt = -Infinity;
   let snapTrail = null; // pending trailing snapshot send (timer)
+  let lastSnapKey = ''; // JSON of the last snapshot sent (an unchanged one is skipped)
+  let lastStateAt = -Infinity; // Date.now() of the last 'state' we sent (the host skips its beat)
+  let clockRetry = null; // all clock pings timed out: retry once on the next host beat
   let evSeq = 0;
   let startedRound = 0; // last roundNo we emitted 'start' for
   let endedRound = 0; // last roundNo we emitted 'end' for
@@ -1727,14 +1761,23 @@ function netRoom(transport, nickname, opts) {
       try { f(v); } catch (e) { if (typeof console !== 'undefined') console.error(e); }
     }
   };
-  const send = (type, payload) => { if (!closed) transport.send(type, { ...payload, from: connId }); };
+  const send = (type, payload) => {
+    if (closed) return;
+    if (type === 'state') lastStateAt = Date.now();
+    transport.send(type, { ...payload, from: connId });
+  };
   const hostNow = () => now() + offset;
   // Send my newest stored snapshot now (cancels a pending trailing send).
   function sendOwnSnap() {
     if (snapTrail) { clearTimeout(snapTrail); timers.delete(snapTrail); snapTrail = null; }
-    if (myId == null || closed || !snaps[myId]) return;
-    lastSnapAt = now();
+    if (myId == null || closed || !snaps[myId]) return false;
+    const key = JSON.stringify(snaps[myId]);
+    const t = now();
+    if (key === lastSnapKey && t - lastSnapAt < NET_SNAP_KEEPALIVE_MS) return false; // nothing new
+    lastSnapAt = t;
+    lastSnapKey = key;
     send('snap', { pid: myId, data: snaps[myId] });
+    return true;
   }
   const sorted = () => [...st.players].sort((a, b) => a.order - b.order);
   const isLive = (c) => c === connId || live.has(c) || Date.now() - (heard.get(c) ?? -Infinity) < T.heard;
@@ -1807,6 +1850,7 @@ function netRoom(transport, nickname, opts) {
       if (snapTrail) { clearTimeout(snapTrail); timers.delete(snapTrail); snapTrail = null; }
       snaps = {};
       lastSnapAt = -Infinity;
+      lastSnapKey = '';
       emit('start', { ...st.round });
     }
     const key = st.results ? JSON.stringify(st.results) : '';
@@ -1831,7 +1875,8 @@ function netRoom(transport, nickname, opts) {
 
   function hostTick() {
     if (!amHost()) return;
-    if (Date.now() - lastBeat >= T.beat) { lastBeat = Date.now(); send('beat', { rev: st.rev, by: st.by }); }
+    // a 'state' sent within the beat period already carries rev/by: skip the beat then
+    if (Date.now() - lastBeat >= T.beat && Date.now() - lastStateAt >= T.beat) { lastBeat = Date.now(); send('beat', { rev: st.rev, by: st.by }); }
     // st.round is cleared when a round ends, so a round still present in the shared state is unjudged
     // (also after adopting another lineage that never saw our end)
     if (st.round && hostNow() >= st.round.endAt + T.endGrace) {
@@ -1926,6 +1971,18 @@ function netRoom(transport, nickname, opts) {
     commit(next);
   }
 
+  // Optional transport hook: 'reconnecting' / 'connected' after the join (net-supabase.js).
+  let reconnecting = false;
+  if (typeof transport.onStatus === 'function') {
+    transport.onStatus((status) => {
+      if (closed) return;
+      const r = status === 'reconnecting';
+      if (r === reconnecting) return;
+      reconnecting = r;
+      emit('connection', { reconnecting: r });
+    });
+  }
+
   transport.onPresence((list) => {
     if (closed) return;
     live = new Map((list || []).map((m) => [m.id, m]));
@@ -1961,6 +2018,7 @@ function netRoom(transport, nickname, opts) {
         break;
       case 'beat': { // host lineage check
         if (myId == null || amHost() || p.from !== (hostPlayer() || {}).connId) break;
+        if (clockRetry) { clockRetry = null; syncClock(p.from, true); }
         const theirs = { rev: p.rev, by: p.by };
         if (better(theirs, st)) { if (gate()) send('need', { to: p.from }); } else if (better(st, theirs)) resync();
         break;
@@ -2027,18 +2085,20 @@ function netRoom(transport, nickname, opts) {
   }
 
   // Offset to room time: 3 ping-pongs with the host, median of th - (t0 + t1) / 2.
-  async function syncClock(target) {
+  // If all three time out, the set is retried once on the next host beat (retried=true then).
+  async function syncClock(target, retried = false) {
     const samples = [];
     for (let i = 0; i < 3 && !closed; i++) {
       const to = target || (hostPlayer() || {}).connId;
       if (!to || to === connId) break;
-      const nonce = connId + '/' + i;
+      const nonce = connId + '/' + (retried ? 'r' : '') + i;
       const t0 = now();
       const th = await waitFor('pong:' + nonce, T.ping, () => send('ping', { to, nonce }));
       if (th == null) continue;
       samples.push(th - (t0 + now()) / 2);
     }
     if (samples.length) offset = netMedian(samples);
+    else if (!retried && !closed && target) clockRetry = true;
   }
 
   // Incoming state written by a host junior to us that ends the round we are hosting.
@@ -2069,6 +2129,7 @@ function netRoom(transport, nickname, opts) {
     get round() { return st.round ? { ...st.round } : null; },
     get results() { return netClone(st.results); },
     get clockOffset() { return offset; },
+    get reconnecting() { return reconnecting; },
     get snapshots() { return netClone(snaps); },
     hostNow,
     on(type, fn) {
@@ -2126,21 +2187,22 @@ function netRoom(transport, nickname, opts) {
       commit(next);
       return { ok: true, round: { ...next.round } };
     },
-    // At most one send per NET_SNAPSHOT_MS. A throttled call is not lost: a trailing send of the
-    // newest snapshot goes out when the window ends. force=true sends now (after an action, or
-    // when the page is being hidden and timers may stall).
+    // At most one send per netSnapMs(room size); an unchanged snapshot is skipped (resent after
+    // NET_SNAP_KEEPALIVE_MS). A throttled call is not lost: a trailing send of the
+    // newest snapshot goes out when the window ends. force=true sends now (only when the page
+    // is being hidden and timers may stall). Returns true if the call went out at once.
     sendSnapshot(s, force = false) {
       if (myId == null || closed) return false;
       snaps[myId] = netClone(s);
       const t = now();
-      if (!force && t - lastSnapAt < NET_SNAPSHOT_MS) {
+      const gap = netSnapMs(st.players.length);
+      if (!force && t - lastSnapAt < gap) {
         if (!snapTrail) {
-          snapTrail = later(() => { snapTrail = null; sendOwnSnap(); }, Math.max(0, NET_SNAPSHOT_MS - (t - lastSnapAt)));
+          snapTrail = later(() => { snapTrail = null; sendOwnSnap(); }, Math.max(0, gap - (t - lastSnapAt)));
         }
         return false;
       }
-      sendOwnSnap();
-      return true;
+      return sendOwnSnap();
     },
     sendEvent(type, data) {
       if (myId == null || closed) return null;
@@ -2207,7 +2269,8 @@ function lgEl(tag, cls, text) {
 }
 
 // mountLogin(container, { title, onAuthed(session) }): shows the form (or goes straight to
-// onAuthed when a stored token is still valid). Returns { destroy() }.
+// onAuthed when a stored token is still valid, or cannot be checked for lack of a server).
+// Returns { destroy() }.
 function mountLogin(container, opts) {
   lgInjectStyle();
   const { title = '로그인', onAuthed } = opts || {};
@@ -2285,10 +2348,10 @@ function mountLogin(container, opts) {
     authMe(saved.token).then((r) => {
       if (dead) return;
       if (r.ok) { finish({ token: saved.token, nickname: r.nickname }); return; }
-      if (r.code === 'BAD_TOKEN') clearSession();
-      showForm();
-      // network trouble: keep the stored session, just show the form with the reason
-      if (r.code !== 'BAD_TOKEN') wrap.querySelector('.lg-err').textContent = r.error;
+      if (r.code === 'BAD_TOKEN') { clearSession(); showForm(); return; }
+      // network / timeout / server trouble: the token may still be fine, so keep the stored
+      // session and go on with it (a real BAD_TOKEN shows up on the next server call)
+      finish(saved);
     });
   } else {
     showForm();
@@ -6569,15 +6632,17 @@ function createRoundUI(deps) {
     const fin = started && !ended && left <= RD_FINAL_MS;
     if (fin !== lastFinal) { lastFinal = fin; document.body.classList.toggle('final', fin); }
   }
-  // Snapshot to the room (net throttles to 2/s and trails the newest one); force = send now.
+  // Snapshot to the room (net throttles by room size and trails the newest one); force = send now
+  // (only when the page is being hidden: timers may stall in a background tab).
   function pushSnap(force) {
     if (!S) return;
     if (force) snapForced++;
     S.room.sendSnapshot(plSnapshot(S.P), !!force);
   }
   function tick() { step(); pushSnap(false); }
-  // After an action: redraw the panels and send the new state at once.
-  function acted() { refresh(true); pushSnap(true); }
+  // After an action: redraw the panels; the throttled send delivers the new state within the window
+  // (a forced send per click would blow the realtime message budget when buttons are spammed).
+  function acted() { refresh(true); pushSnap(false); }
   document.addEventListener('visibilitychange', () => { if (S && document.visibilityState === 'hidden') { step(); pushSnap(true); } });
   addEventListener('pagehide', () => { if (S) { step(); pushSnap(true); } });
 
@@ -6808,6 +6873,8 @@ function mnRoomOpts() {
   return o;
 }
 const mnSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// "재연결 중…" badge while the realtime channel is down after the join.
+function mnNetBadge(on) { const el = document.getElementById('netBadge'); if (el) el.classList.toggle('show', !!on); }
 
 // Drop refresh saves older than PL_SAVE_MAX_AGE.
 function mnPruneSaves() {
@@ -6907,6 +6974,7 @@ function mnBoot() {
         if (room) lobby.showRoom(room, { error: '라운드가 취소됐어요 (연결이 엇갈렸어요) — 다시 시작해 주세요' });
       }),
       r.on('event', (e) => roundUI.remoteEvent(e)),
+      r.on('connection', (c) => mnNetBadge(c.reconnecting)),
       r.on('error', (e) => {
         const nick = session.nickname;
         leaveRoom();
@@ -6934,6 +7002,7 @@ function mnBoot() {
     unsubs = [];
     if (room) room.leave();
     room = null;
+    mnNetBadge(false);
     mnSet('sessionStorage', MN_ROOM_KEY, null);
   }
 

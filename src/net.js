@@ -18,7 +18,15 @@ import { getTabId } from './auth.js';
 export const NET_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // A-Z without I and O (no digits)
 export const NET_MIN_PLAYERS = 2;
 export const NET_MAX_PLAYERS = 8;
-export const NET_SNAPSHOT_MS = 500; // 2 snapshots per second
+export const NET_SNAPSHOT_MS = 500; // 2 snapshots per second (rooms of up to 4)
+export const NET_SNAP_KEEPALIVE_MS = 5000; // an unchanged snapshot is still resent this often
+// Snapshot period by room size: Supabase's free plan allows 100 messages/s per project, counting
+// every delivery (1 send to n players = n messages), so bigger rooms send less often.
+export function netSnapMs(players) {
+  if (players <= 4) return NET_SNAPSHOT_MS;
+  if (players <= 6) return 800;
+  return 1200;
+}
 export const NET_COUNTDOWN_MS = 3000;
 export const NET_ROUND_MINUTES = [3, 5, 7];
 const NET_SEEN_MAX = 5000;
@@ -106,6 +114,9 @@ function netRoom(transport, nickname, opts) {
   let tickTimer = null;
   let lastSnapAt = -Infinity;
   let snapTrail = null; // pending trailing snapshot send (timer)
+  let lastSnapKey = ''; // JSON of the last snapshot sent (an unchanged one is skipped)
+  let lastStateAt = -Infinity; // Date.now() of the last 'state' we sent (the host skips its beat)
+  let clockRetry = null; // all clock pings timed out: retry once on the next host beat
   let evSeq = 0;
   let startedRound = 0; // last roundNo we emitted 'start' for
   let endedRound = 0; // last roundNo we emitted 'end' for
@@ -134,14 +145,23 @@ function netRoom(transport, nickname, opts) {
       try { f(v); } catch (e) { if (typeof console !== 'undefined') console.error(e); }
     }
   };
-  const send = (type, payload) => { if (!closed) transport.send(type, { ...payload, from: connId }); };
+  const send = (type, payload) => {
+    if (closed) return;
+    if (type === 'state') lastStateAt = Date.now();
+    transport.send(type, { ...payload, from: connId });
+  };
   const hostNow = () => now() + offset;
   // Send my newest stored snapshot now (cancels a pending trailing send).
   function sendOwnSnap() {
     if (snapTrail) { clearTimeout(snapTrail); timers.delete(snapTrail); snapTrail = null; }
-    if (myId == null || closed || !snaps[myId]) return;
-    lastSnapAt = now();
+    if (myId == null || closed || !snaps[myId]) return false;
+    const key = JSON.stringify(snaps[myId]);
+    const t = now();
+    if (key === lastSnapKey && t - lastSnapAt < NET_SNAP_KEEPALIVE_MS) return false; // nothing new
+    lastSnapAt = t;
+    lastSnapKey = key;
     send('snap', { pid: myId, data: snaps[myId] });
+    return true;
   }
   const sorted = () => [...st.players].sort((a, b) => a.order - b.order);
   const isLive = (c) => c === connId || live.has(c) || Date.now() - (heard.get(c) ?? -Infinity) < T.heard;
@@ -214,6 +234,7 @@ function netRoom(transport, nickname, opts) {
       if (snapTrail) { clearTimeout(snapTrail); timers.delete(snapTrail); snapTrail = null; }
       snaps = {};
       lastSnapAt = -Infinity;
+      lastSnapKey = '';
       emit('start', { ...st.round });
     }
     const key = st.results ? JSON.stringify(st.results) : '';
@@ -238,7 +259,8 @@ function netRoom(transport, nickname, opts) {
 
   function hostTick() {
     if (!amHost()) return;
-    if (Date.now() - lastBeat >= T.beat) { lastBeat = Date.now(); send('beat', { rev: st.rev, by: st.by }); }
+    // a 'state' sent within the beat period already carries rev/by: skip the beat then
+    if (Date.now() - lastBeat >= T.beat && Date.now() - lastStateAt >= T.beat) { lastBeat = Date.now(); send('beat', { rev: st.rev, by: st.by }); }
     // st.round is cleared when a round ends, so a round still present in the shared state is unjudged
     // (also after adopting another lineage that never saw our end)
     if (st.round && hostNow() >= st.round.endAt + T.endGrace) {
@@ -333,6 +355,18 @@ function netRoom(transport, nickname, opts) {
     commit(next);
   }
 
+  // Optional transport hook: 'reconnecting' / 'connected' after the join (net-supabase.js).
+  let reconnecting = false;
+  if (typeof transport.onStatus === 'function') {
+    transport.onStatus((status) => {
+      if (closed) return;
+      const r = status === 'reconnecting';
+      if (r === reconnecting) return;
+      reconnecting = r;
+      emit('connection', { reconnecting: r });
+    });
+  }
+
   transport.onPresence((list) => {
     if (closed) return;
     live = new Map((list || []).map((m) => [m.id, m]));
@@ -368,6 +402,7 @@ function netRoom(transport, nickname, opts) {
         break;
       case 'beat': { // host lineage check
         if (myId == null || amHost() || p.from !== (hostPlayer() || {}).connId) break;
+        if (clockRetry) { clockRetry = null; syncClock(p.from, true); }
         const theirs = { rev: p.rev, by: p.by };
         if (better(theirs, st)) { if (gate()) send('need', { to: p.from }); } else if (better(st, theirs)) resync();
         break;
@@ -434,18 +469,20 @@ function netRoom(transport, nickname, opts) {
   }
 
   // Offset to room time: 3 ping-pongs with the host, median of th - (t0 + t1) / 2.
-  async function syncClock(target) {
+  // If all three time out, the set is retried once on the next host beat (retried=true then).
+  async function syncClock(target, retried = false) {
     const samples = [];
     for (let i = 0; i < 3 && !closed; i++) {
       const to = target || (hostPlayer() || {}).connId;
       if (!to || to === connId) break;
-      const nonce = connId + '/' + i;
+      const nonce = connId + '/' + (retried ? 'r' : '') + i;
       const t0 = now();
       const th = await waitFor('pong:' + nonce, T.ping, () => send('ping', { to, nonce }));
       if (th == null) continue;
       samples.push(th - (t0 + now()) / 2);
     }
     if (samples.length) offset = netMedian(samples);
+    else if (!retried && !closed && target) clockRetry = true;
   }
 
   // Incoming state written by a host junior to us that ends the round we are hosting.
@@ -476,6 +513,7 @@ function netRoom(transport, nickname, opts) {
     get round() { return st.round ? { ...st.round } : null; },
     get results() { return netClone(st.results); },
     get clockOffset() { return offset; },
+    get reconnecting() { return reconnecting; },
     get snapshots() { return netClone(snaps); },
     hostNow,
     on(type, fn) {
@@ -533,21 +571,22 @@ function netRoom(transport, nickname, opts) {
       commit(next);
       return { ok: true, round: { ...next.round } };
     },
-    // At most one send per NET_SNAPSHOT_MS. A throttled call is not lost: a trailing send of the
-    // newest snapshot goes out when the window ends. force=true sends now (after an action, or
-    // when the page is being hidden and timers may stall).
+    // At most one send per netSnapMs(room size); an unchanged snapshot is skipped (resent after
+    // NET_SNAP_KEEPALIVE_MS). A throttled call is not lost: a trailing send of the
+    // newest snapshot goes out when the window ends. force=true sends now (only when the page
+    // is being hidden and timers may stall). Returns true if the call went out at once.
     sendSnapshot(s, force = false) {
       if (myId == null || closed) return false;
       snaps[myId] = netClone(s);
       const t = now();
-      if (!force && t - lastSnapAt < NET_SNAPSHOT_MS) {
+      const gap = netSnapMs(st.players.length);
+      if (!force && t - lastSnapAt < gap) {
         if (!snapTrail) {
-          snapTrail = later(() => { snapTrail = null; sendOwnSnap(); }, Math.max(0, NET_SNAPSHOT_MS - (t - lastSnapAt)));
+          snapTrail = later(() => { snapTrail = null; sendOwnSnap(); }, Math.max(0, gap - (t - lastSnapAt)));
         }
         return false;
       }
-      sendOwnSnap();
-      return true;
+      return sendOwnSnap();
     },
     sendEvent(type, data) {
       if (myId == null || closed) return null;

@@ -292,3 +292,17 @@ test('enhance odds without cards are unchanged', () => {
   assert.deepEqual(battleOdds(P), effectiveOdds(P));
   assert.ok(enhanceOdds(14).destroy > 0);
 });
+
+test('crash rollback: replaying from an older save never reuses a card id', () => {
+  const A = armed(1, 1);
+  A.cards.hand.push({ k: 3, card: 'curse' }, { k: 4, card: 'hammer' });
+  const save = JSON.parse(JSON.stringify(A)); // refresh save taken before the play
+  const first = playCard(A, 0, 'p2').event.data.cid; // plays deal #3, then the tab crashes
+  const R = save; // restored: `played` is rewound, the next play is a different dealt card
+  R.cards.hand.splice(0, 1); // e.g. the player now plays deal #4 first
+  const again = playCard(R, 0, 'p2').event.data.cid;
+  assert.notEqual(again, first);
+  const T = armed(1, 2);
+  assert.equal(applyCard(T, deliver({ event: { type: 'card', data: { cid: first, card: 'curse', target: 'p2' } } }), 'p2').status, 'applied');
+  assert.equal(applyCard(T, deliver({ event: { type: 'card', data: { cid: again, card: 'hammer', target: 'p2' } } }, 'p1', 'c1#9'), 'p2').status, 'applied');
+});

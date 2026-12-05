@@ -151,7 +151,9 @@ export function playCard(P, index, targetId) {
   const aimed = def.kind === 'attack' || def.kind === 'ally';
   if (aimed && (targetId == null || targetId === '')) return { ok: false, reason: 'target' };
   c.hand.splice(index, 1);
-  const cid = `${(P.seed >>> 0).toString(36)}.${c.played++}`;
+  // the hand entry's deal number k keeps the id unique even if a crash rollback (refresh save
+  // older than the last play) rewinds `played`: the replayed play is a different card
+  const cid = `${(P.seed >>> 0).toString(36)}.${h.k}.${c.played++}`;
   if (def.kind === 'attack') P.stats.attacks++;
   else if (h.card === 'shield') c.shieldUntil = Math.max(c.shieldUntil, P.time) + CD_SHIELD_MS;
   else if (h.card === 'bless') c.bless++;
@@ -223,7 +225,7 @@ export function sendGift(P, toId, share) {
   if (!(amount >= 1)) return { ok: false, reason: 'gold' };
   P.gold -= amount;
   c.giftAt = P.time;
-  const gid = `${(P.seed >>> 0).toString(36)}.g${c.gifts++}`;
+  const gid = `${(P.seed >>> 0).toString(36)}.g${Math.floor(P.time)}.${c.gifts++}`; // P.time: see playCard's cid
   c.gifted += amount;
   return { ok: true, amount, event: { type: 'gift', data: { gid, to: toId, amount } } };
 }

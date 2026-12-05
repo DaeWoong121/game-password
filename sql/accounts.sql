@@ -84,7 +84,7 @@ begin
     raise exception 'BAD_PASSWORD' using errcode = 'P0001';
   end if;
   insert into public.rank_owners (nickname, pass_hash)
-  values (v_nick, crypt(p_password, gen_salt('bf')))
+  values (v_nick, crypt(p_password, gen_salt('bf', 10)))
   on conflict (nickname) do nothing;
   get diagnostics v_count = row_count;
   if v_count = 0 then

@@ -35,6 +35,7 @@ CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*',
 USERS = {'철수': 'pass11', '영희': 'pass22', '민수': 'pass33', '지수': 'pass44'}
 tokens = {}
 outside = []
+me_down = [False]  # account_me unreachable (network error) for the stored-session check
 def rpc_fail(route, err):
     return route.fulfill(status=400, headers=CORS, content_type='application/json', body=json.dumps({'code': 'P0001', 'message': err}))
 def supa_route(route):
@@ -49,6 +50,7 @@ def supa_route(route):
         tokens[tok] = b['p_nickname']
         return route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps(tok))
     if fn == 'account_me':
+        if me_down[0]: return route.abort('internetdisconnected')
         if b.get('p_token') not in tokens: return rpc_fail(route, 'BAD_TOKEN')
         return route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps(tokens[b['p_token']]))
     if fn == 'account_logout':
@@ -461,8 +463,9 @@ with sync_playwright() as p:
     C.wait_for_function("() => /철수 → 영희 [0-9,.만]+G 송금/.test(document.querySelector('#feed').textContent)", timeout=5000)
     check(True, 'the other team sees the gift in the feed')
     # replay the same gift under a new room event id -> still once
-    A.evaluate('([t, amt, seed]) => window.__battle.room.sendEvent("gift", { gid: (seed >>> 0).toString(36) + ".g0", to: t, amount: amt })',
-               [pid['영희'], amt, B(A, 'b.P.seed')])
+    gid = B(Bp, "b.P.cards.seen.find((k) => k.startsWith('gift:')).slice(5)")  # the id 영희 applied
+    A.evaluate('([t, amt, gid]) => window.__battle.room.sendEvent("gift", { gid, to: t, amount: amt })',
+               [pid['영희'], amt, gid])
     A.wait_for_timeout(700)
     check(B(Bp, 'b.cardLog.giftsGot') == 1 and B(Bp, 'b.P.gold') - gB0 == amt, 'a repeated gift is added once')
     check(fits(A)['ok'], f'team round fits 1280x800 {fits(A)}')
@@ -494,6 +497,26 @@ with sync_playwright() as p:
     A.set_viewport_size({'width': 1920, 'height': 1080})
     check(fits(A)['ok'], f'team result fits 1920x1080 {fits(A)}')
     A.set_viewport_size({'width': 1280, 'height': 800})
+
+    # ---- stored session: a token check that cannot reach the server keeps the session (game
+    # starts); a BAD_TOKEN answer clears it and shows the form. Own context (clean localStorage).
+    ctx2 = br.new_context(viewport={'width': 1280, 'height': 800})
+    ctx2.route('**/*', other_route)
+    L = ctx2.new_page()
+    L.on('pageerror', lambda e: errors.append(f'session page: {e}'))
+    L.goto(URL)
+    L.wait_for_selector('.lg-input')
+    L.evaluate("() => localStorage.setItem('game.session', JSON.stringify({ token: 'tok-offline', nickname: '철수' }))")
+    me_down[0] = True
+    L.reload()
+    wait_screen(L, 'lobby')
+    check(L.locator('.lg-wrap').count() == 0, 'token check unreachable: stored session kept, game starts')
+    check(L.evaluate("() => !!localStorage.getItem('game.session')"), 'stored session not cleared on a network error')
+    me_down[0] = False
+    L.reload()  # the mock does not know tok-offline -> BAD_TOKEN
+    L.wait_for_selector('.lg-input', timeout=10000)
+    check(L.evaluate("() => !localStorage.getItem('game.session')"), 'BAD_TOKEN clears the stored session and shows the form')
+    ctx2.close()
 
     check(not outside, f'no request left the machine {outside[:3]}')
     errs = [e for e in errors if 'favicon' not in e]
